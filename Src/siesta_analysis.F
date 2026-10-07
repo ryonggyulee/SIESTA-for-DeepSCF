@@ -517,7 +517,8 @@
      &              ntm, 0, 0, 0, filesOut, 
      &              maxnh, numh, listhptr, listh, Dscf, Datm,
      &              maxnh, H, Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
-     &              Exc, Dxc, dipol, dummy_str, fa, dummy_strl )
+     &              Exc, Dxc, dipol, dummy_str, fa, dummy_strl,
+     &              Dxc_pcc_out=Dxc_pcc )
                     ! next to last argument is dummy here,
                     ! as no forces are calculated
                     ! todo: make all these optional

@@ -255,7 +255,8 @@ CONTAINS
                   ntm, ifa, istr, ihmat, filesOut,                          &
                   maxnh, numh, listhptr, listh, Dscf, Datm,                 &
                   maxnh, dummy_H, Enaatm, Enascf, Uatm, Uscf, DUscf, DUext, &
-                  Exc, Dxc, dipol, dummy_stress, dummy_fa, dummy_stress)
+                  Exc, Dxc, dipol, dummy_stress, dummy_fa, dummy_stress,    &
+                  Dxc_pcc_out=Dxc_pcc)
       ! (when mix_charge is true, rhog will contain the output rho(G))
 
       call update_DEna()

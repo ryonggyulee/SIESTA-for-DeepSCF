@@ -53,6 +53,37 @@ SaveIonicCharge           .true.  # rho_ionic
 SaveNewFeature            .true.  # physical features
 ```
 
+### (3) NLCC-aware band-sum total-energy diagnostics
+
+For fixed-density energy evaluation, SIESTA now reports the raw
+exchange-correlation double-counting term `Dxc`, its nonlinear core correction
+`Dxc_pcc`, and a total energy reconstructed from the band energy, `Etot_bs`.
+The partial-core correction is
+
+$$
+D_{\mathrm{xc,pcc}} = D_{\mathrm{xc}}
+  + \sum_s \int \frac{\rho_{\mathrm{pcc}}}{n_{\mathrm{sd}}}
+  V_{\mathrm{xc},s}\,d\mathbf r,
+$$
+
+and the band-sum total is
+
+$$
+E_{\mathrm{tot}}^{\mathrm{bs}} = E_{\mathrm{bs}} - U_{\mathrm{scf}}
+  + D_{\mathrm{xc,pcc}} + E_{\mathrm{na}} + U_{\mathrm{atm}}
+  - E_{\mathrm{naatm}} - E_{\mathrm{ions}}.
+$$
+
+The values are printed in eV as `siesta: Dxc`, `siesta: Dxc_pcc`, and
+`siesta: Etot_bs` in the energy-decomposition output.
+
+`Etot_bs` contains the basic Kohn-Sham terms shown above. It does not
+automatically include optional external-field, DFT+U, order-N, Madelung,
+molecular-mechanics, or metadynamics terms, and it is not a replacement for
+the TranSIESTA `NEGF_Etot` expression. `Dxc_pcc` is part of the band-sum
+reconstruction and must not be added to SIESTA's direct `Etot`, where doing so
+would double count the exchange-correlation contribution.
+
 
 ## Notes
 All modifications are designed to integrate seamlessly with the standard SIESTA workflow. 

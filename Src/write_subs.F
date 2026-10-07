@@ -307,8 +307,17 @@
 
       logical              :: first_scf_step
       integer              :: i
+      real(dp)              :: Etot_bs
 
       first_scf_step = (iscf == 1)
+C     Ebs-based total for the basic Kohn-Sham energy decomposition:
+C       Etot_bs = Ebs - Uscf + Dxc_pcc + Ion-ion
+C       Ion-ion = Ena + Uatm - Enaatm - Eions
+C     Optional external-field, DFT+U, O(N), Madelung, MM, and
+C     metadynamics terms require separate bookkeeping.
+      Etot_bs = Ebs - Uscf + Dxc_pcc
+     .        + Ena + Uatm - Enaatm - Eions
+
       ! Only print out full decomposition at very beginning and end.
       if ((istp==1.and.first_scf_step).or.final) then
         write(6,'(/,a,/,(a,f17.6))')
@@ -324,6 +333,9 @@
      .     'siesta: DUscf   =', DUscf/eV,
      .     'siesta: DUext   =', DUext/eV,
      .     'siesta: Exc     =', Exc/eV,
+     .     'siesta: Dxc     =', Dxc/eV,
+     .     'siesta: Dxc_pcc =', Dxc_pcc/eV,
+     .     'siesta: Etot_bs =', Etot_bs/eV,
      .     'siesta: eta*DQ  =', Ecorrec/eV,
      .     'siesta: Emadel  =', Emad/eV,
      .     'siesta: Emeta   =', Emeta/eV,
@@ -561,6 +573,9 @@
      .    'siesta: ', 'Band Struct. =', Ebs/eV,
      .    'siesta: ',      'Kinetic =', Ekin/eV,
      .    'siesta: ',      'Hartree =', Uscf/eV,
+     .    'siesta: ',          'Dxc =', Dxc/eV,
+     .    'siesta: ',      'Dxc_pcc =', Dxc_pcc/eV,
+     .    'siesta: ',       'Etot_bs =', Etot_bs/eV,
      .    'siesta: ',      'Edftu   =', Edftu/eV,
      .    'siesta: ',      'Eso     =', Eso/eV,
      .    'siesta: ',   'Ext. field =', DUext/eV,

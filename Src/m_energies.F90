@@ -20,6 +20,7 @@ module m_energies
 
   real(dp):: DUscf      ! Electrostatic energy of (rhoscf- rhoatm), calc. in dhscf
   real(dp):: Dxc        ! Integral((epsxc-Vxc)*Rho), calculated  in dhscf (not used)
+  real(dp):: Dxc_pcc    ! Dxc corrected for the partial-core Vxc expectation
   real(dp):: Ecorrec    ! Energy term eta*DeltaQ, calculated in  ordern
   real(dp):: ef         ! Fermi energy
   real(dp):: efs(2)     ! Fermi energies (only for fixed spin calculations)
@@ -69,6 +70,7 @@ contains
     DUext = 0._dp
     DUscf = 0._dp
     Dxc = 0._dp
+    Dxc_pcc = 0._dp
     Ecorrec = 0._dp
     ef = 0._dp
     efs = 0._dp

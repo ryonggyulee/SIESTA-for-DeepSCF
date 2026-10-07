@@ -737,7 +737,8 @@ C       Set the UNIFORM distribution again and copy DRho to it
      &                  listdptr, listd, Dscf, datm, maxnh, Hmat,
      &                  Enaatm, Enascf, Uatm, Uscf, DUscf, DUext, 
      &                  Exc, Dxc, dipol, stress, Fal, stressl,
-     &                  use_rhog_in, charge_density_only )
+     &                  use_rhog_in, charge_density_only,
+     &                  Dxc_pcc_out )
 
 C
 C Calculates the self-consistent field contributions to Hamiltonian
@@ -802,6 +803,8 @@ C real*8  Exc    : SCF exchange-correlation energy
 C real*8  Dxc    : SCF double-counting correction to Exc
 C                    Dxc = integral of ( (epsxc - Vxc) * Rho )
 C                    All energies in Rydbergs
+C real*8  Dxc_pcc_out : Dxc corrected for the partial-core
+C                    contribution to the Vxc expectation value
 C real*8  dipol(3): Electric dipole (in a.u.)
 C                   only when the system is a molecule/slab
 C ----------------------------------------------------------------------
@@ -919,6 +922,7 @@ C     Modules
 
       logical, intent(in), optional :: use_rhog_in
       logical, intent(in), optional :: charge_density_only
+      real(dp), intent(out), optional :: Dxc_pcc_out
 
 C ----------------------------------------------------------------------
 C Routines called internally:
@@ -986,7 +990,7 @@ C ----------------------------------------------------------------------
 
 C     Local variables
       integer  :: i, ia, ip, ispin, nsd, np_vac
-      real(dp) :: b1Xb2(3), const, DEc, DEx, DStres(3,3),
+      real(dp) :: b1Xb2(3), const, DEc, DEx, E_pcc_xc, DStres(3,3),
      &            Ec, Ex, rhotot, x0(3), volume, Vmax_vac, Vmean_vac
 
       logical :: use_rhog
@@ -1021,7 +1025,7 @@ C     Work arrays
 
 #ifdef MPI
       integer  :: MPIerror
-      real(dp) :: sbuffer(7), rbuffer(7)
+      real(dp) :: sbuffer(8), rbuffer(8)
 #endif
 
 #ifdef DEBUG
@@ -1797,6 +1801,34 @@ C ----------------------------------------------------------------------
       Exc =  Ex +  Ec
       Dxc = DEx + DEc
 
+C ----------------------------------------------------------------------
+C Partial-core correction to the XC double-counting term used with Ebs
+C
+C cellXC returns the double-counting term for the density passed to it:
+C   Dxc = Exc[rho_v+rho_pcc]
+C       - Sum_s Integral[(rho_v,s+rho_pcc/nsd)*Vxc_s] dr
+C The band energy contains only the valence-density expectation of Vxc.
+C The correction appropriate for combination with Ebs is therefore:
+C   Dxc_pcc = Dxc
+C             + Sum_s Integral[(rho_pcc/nsd)*Vxc_s] dr
+C At this point Vscf contains only Vxc; Vaux has not yet been added.
+C ----------------------------------------------------------------------
+      E_pcc_xc = 0._dp
+      if (npcc .eq. 1) then
+!$OMP parallel do default(shared), private(ip,ispin),
+!$OMP& reduction(+:E_pcc_xc)
+         do ispin = 1, nsd
+            do ip = 1, ntpl
+               E_pcc_xc = E_pcc_xc
+     &              + real(rhopcc(ip),dp)
+     &              * real(Vscf(ip,ispin),dp)
+     &              * real(rnsd,dp)
+            enddo
+         enddo
+!$OMP end parallel do
+         E_pcc_xc = E_pcc_xc * dvol
+      endif
+
 !     Vscf contains only Vxc, and is UNIFORM and sequential
 !     Now we add up the other contributions to it, at 
 !     the same time that we get DRho back to true DeltaRho form
@@ -1911,7 +1943,8 @@ C     Global reduction of Uscf/DUscf/Uatm/Enaatm/Enascf
          sbuffer(7) = Dxc
       endif
 
-      call MPI_AllReduce( sbuffer, rbuffer, 7, MPI_double_precision,
+      sbuffer(8) = E_pcc_xc
+      call MPI_AllReduce( sbuffer, rbuffer, 8, MPI_double_precision,
      &                     MPI_Sum, MPI_Comm_World, MPIerror )
       Uscf   = rbuffer(1)
       DUscf  = rbuffer(2)
@@ -1922,7 +1955,10 @@ C     Global reduction of Uscf/DUscf/Uatm/Enaatm/Enascf
          Exc    = rbuffer(6)
          Dxc    = rbuffer(7)
       endif
+      E_pcc_xc = rbuffer(8)
 #endif /* MPI */
+
+      if (present(Dxc_pcc_out)) Dxc_pcc_out = Dxc + E_pcc_xc
 
 C     Add contribution to stress from the derivative of the Jacobian of ---
 C     r->r' (strained r) in the integral of Vna*(rhoscf-rhoatm)

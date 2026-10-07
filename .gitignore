@@ -1,0 +1,15 @@
+# Local SIESTA build tree
+/Obj_test/
+
+# Generated outputs from the DeepSCF extension examples
+/Tests/read_rho/*/OUT/
+/Tests/read_rho/*/cal.*
+/Tests/read_rho/*/nodelist
+/Tests/read_rho/*/stdout.txt
+/Tests/read_rho/*/slm_*
+
+/Tests/save_feature/*/OUT/
+/Tests/save_feature/*/cal.*
+/Tests/save_feature/*/nodelist
+/Tests/save_feature/*/stdout.txt
+/Tests/save_feature/*/slm_*
