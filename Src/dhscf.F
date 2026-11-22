@@ -50,6 +50,7 @@
      &     '('' -- dhscf : Node '',i3,tr1,a,4(tr1,e20.7))'
 
       public :: dhscf_init, dhscf
+      private :: feature_bs, feature_bs_hessian
 
       CONTAINS
 
@@ -518,6 +519,10 @@ C ----------------------------------------------------------------------
       end if
 
 
+
+      if (fdf_get('ForceBS.FeatureVJP',.false.)) then
+        call feature_bs(na,nua,norb,isa,iaorb,iphorb,indxua,datm)
+      endif
 
 ! Save new features
 
@@ -1012,6 +1017,10 @@ C     Local variables
 !     Interface to JMS's SiestaXC
       integer       :: myBox(2,3)
       real(dp) :: stressXC(3,3)
+      logical :: export_force_bs, apply_force_bs
+      real(grid_p), allocatable, target :: rho_out_bs(:,:),
+     &                                    vh_bs(:,:), xc_bs(:,:)
+      real(dp) :: uh_bs, stress_bs(3,3)
 
 C     Work arrays
       real(grid_p), pointer :: Vscf(:,:), Vscf_par(:,:),
@@ -1205,6 +1214,35 @@ C       Set the UNIFORM distribution again and copy DRho to it
           call bye("STOP after producing RHO_INIT from input DM")
         endif
 
+      endif
+
+C Band-sum forces use the final output DM to reconstruct the density
+C response on the mesh. Keep the supplied valence density in DRho.
+      export_force_bs = ifa.eq.1 .and.
+     &                  fdf_get('ForceBS.ExportGrids',.false.)
+      apply_force_bs = ifa.eq.1 .and.
+     &                 fdf_get('ForceBS.ApplyXCKernel',.false.)
+      if (apply_force_bs .and. .not.export_force_bs)
+     &   call die('ForceBS correction needs grid export')
+      if (export_force_bs) then
+         if (nodes.ne.1.or.nspin.ne.1.or..not.read_charge_fix)
+     &      call die('ForceBS export requires one rank and fixed RHO')
+         allocate(rho_out_bs(ntpl,1),vh_bs(ntpl,1))
+         call re_alloc(DRho_par,1,ntpl,1,1,'DRho_par','dhscf')
+         call rhoofd(norb,nmpl,maxnd,numd,listdptr,listd,
+     &               nspin,Dscf,DRho_par,nuo,nuotot,iaorb,iphorb,isa)
+         fsrc => DRho_par(:,1)
+         fdst => rho_out_bs(:,1)
+         call distMeshData(QUADRATIC,fsrc,UNIFORM,fdst,
+     &                     TO_SEQUENTIAL)
+         call de_alloc(DRho_par,'DRho_par','dhscf')
+         call write_rho('ForceBS.in.RHO',cell,ntm,nsm,ntpl,1,DRho)
+         call write_rho('ForceBS.out.RHO',cell,ntm,nsm,ntpl,1,
+     &                  rho_out_bs)
+         rho_out_bs(:,1) = rho_out_bs(:,1) - DRho(:,1)
+         call poison(cell,ntml(1),ntml(2),ntml(3),ntm,rho_out_bs,
+     &               uh_bs,vh_bs(:,1),stress_bs,nsm)
+         call write_rho('ForceBS.hartree',cell,ntm,nsm,ntpl,1,vh_bs)
       endif
 
       if (mix_charge) then
@@ -1722,6 +1760,10 @@ C ----------------------------------------------------------------------
 #endif
       endif
 
+      if (export_force_bs) then
+         call write_rho('ForceBS.xc.RHO',cell,ntm,nsm,ntpl,1,DRho)
+      endif
+
 !     Everything now is in UNIFORM, sequential form
 
          call timer("XC",1)
@@ -1798,6 +1840,10 @@ C ----------------------------------------------------------------------
      &        (sqrt(sum(Vscf(:,ispin)**2)),ispin=1,nspin)
       end if
       
+      if (export_force_bs) then
+         call write_rho('ForceBS.vxc',cell,ntm,nsm,ntpl,1,Vscf)
+      endif
+
       Exc =  Ex +  Ec
       Dxc = DEx + DEc
 
@@ -1983,6 +2029,11 @@ C       Start time counter for force calculation part
         call timer( 'DHSCF4', 1 )
 
 C       Find contribution of partial-core-correction
+        if (apply_force_bs) then
+          allocate(xc_bs(ntpl,1))
+          call read_rho('ForceBS.xckernel',cell,ntm,nsm,ntpl,1,xc_bs)
+          Vscf(:,1) = Vscf(:,1) + xc_bs(:,1)
+        endif
         if (npcc .eq. 1) then
           call reord( rhopcc, rhopcc, nml, nsm, TO_CLUSTER )
           call reord( Vaux, Vaux, nml, nsm, TO_CLUSTER )
@@ -2011,6 +2062,16 @@ C       Find contribution of partial-core-correction
      &            (sqrt(sum(Vscf(:,ispin)**2)),ispin=1,nsd)
           end if
         endif
+
+C The PCC force uses Vxc + Kxc*(rho_out-rho_in). Restore
+C the original Hamiltonian potential for the AO gradient.
+        if (apply_force_bs) then
+          Vscf(:,1) = Vscf(:,1) - xc_bs(:,1)
+          Vaux(:) = Vaux(:) + vh_bs(:,1)
+          DRho(:,1) = DRho(:,1) + rho_out_bs(:,1)
+          deallocate(xc_bs)
+        endif
+        if (export_force_bs) deallocate(rho_out_bs,vh_bs)
 
         if ( harrisfun) then
 !         Forhar deals internally with its own needs
@@ -2249,4 +2310,176 @@ C ----------------------------------------------------------------------
       enddo
       end subroutine xc_setup
       
+      subroutine feature_bs(na,nua,norb,isa,iaorb,iphorb,indxua,datm)
+C     Contract the mesh adjoints with the atomic derivatives.
+C     Input order: atomic density, ionic charge, overlap, kinetic.
+      use mesh, only: dxa,idop,indexp,ipa,mop,nsp,nsm,xdop,xdsp
+      use meshphi, only: endpht,lstpht,listp2,phi,DirectPhi
+      use atmfuncs, only: psch,rcut,phiatm
+      use atm_types, only: species
+      use atomlist, only: indxuo
+      use moreMeshSubs, only: TO_CLUSTER
+      use parallel, only: nodes
+      use sys, only: die
+      integer, intent(in) :: na,nua,norb,isa(na),iaorb(*),
+     &                       iphorb(*),indxua(na)
+      real(dp), intent(in) :: datm(norb)
+      integer :: ip,isp,kn,io,ia,iu,ic,iop,ip0,isu,col,iunit
+      real(dp) :: d(3),rr,x,grad(3),dh(3,3),occ,stored_phi
+      real(dp) :: qat(na),qgrad(3,na),qsum,atom_grad(3,na)
+      real(dp), allocatable :: input_adj(:),terms(:,:,:)
+      real(grid_p), allocatable :: sequential(:),adj(:,:)
+      external reord
+
+      if (nodes.ne.1) call die('ForceBS features require one rank')
+      allocate(adj(ntpl,4),input_adj(ntpl),sequential(ntpl),
+     &         terms(3,nua,4))
+      open(newunit=iunit,file='ForceBS.feature_vjp',access='stream',
+     &     form='unformatted',status='old',action='read')
+      do col=1,4
+        read(iunit) input_adj
+        sequential(:)=input_adj
+        call reord(adj(:,col),sequential,nml,nsm,TO_CLUSTER)
+      enddo
+      close(iunit)
+      deallocate(input_adj,sequential)
+
+      terms=0._dp
+      do ip=1,nmpl
+        do isp=1,nsp
+          ip0=isp+nsp*(ip-1)
+          qat=0._dp
+          qgrad=0._dp
+          atom_grad=0._dp
+          do kn=endpht(ip-1)+1,endpht(ip)
+            io=lstpht(kn)
+            ia=iaorb(io)
+            iu=indxuo(io)
+            isu=isa(ia)
+            ic=iphorb(io)
+            occ=datm(iu)
+            if (occ.eq.0._dp) cycle
+            iop=listp2(kn)
+            d=xdsp(:,isp)+xdop(:,iop)-dxa(:,ia)
+            if (sum(d*d).ge.rcut(isu,ic)**2) cycle
+            call phiatm(isu,ic,d,x,grad)
+            call feature_bs_hessian(isu,ic,d,dh)
+            stored_phi=x
+            if (.not.DirectPhi) stored_phi=phi(isp,kn)
+            atom_grad(:,ia)=atom_grad(:,ia)
+     &                     +2._dp*occ*stored_phi*grad
+            qat(ia)=qat(ia)+occ*x*x
+            qgrad(:,ia)=qgrad(:,ia)+2._dp*occ*x*grad
+            terms(:,indxua(ia),4)=terms(:,indxua(ia),4)
+     &            +adj(ip0,4)*2._dp*occ*matmul(dh,grad)
+          enddo
+C         rhoov counts each distinct pair of atoms once.
+          qsum=sum(qat)
+          do ia=1,na
+            iu=indxua(ia)
+            terms(:,iu,1)=terms(:,iu,1)+adj(ip0,1)*atom_grad(:,ia)
+            terms(:,iu,3)=terms(:,iu,3)
+     &                 +adj(ip0,3)*(qsum-qat(ia))*qgrad(:,ia)
+          enddo
+        enddo
+      enddo
+      do ia=1,na
+        if (ipa(ia).eq.0) cycle
+        iu=indxua(ia)
+        isu=isa(ia)
+        rr=species(isu)%chlocal%cutoff
+        do iop=1,mop
+          ip=indexp(ipa(ia)+idop(iop))
+          if (ip.le.0) cycle
+          do isp=1,nsp
+            d=xdop(:,iop)+xdsp(:,isp)-dxa(:,ia)
+            if (sum(d*d).ge.rr*rr) cycle
+            ip0=isp+nsp*(ip-1)
+            call psch(isu,d,x,grad)
+            terms(:,iu,2)=terms(:,iu,2)+adj(ip0,2)*grad
+          enddo
+        enddo
+      enddo
+
+C     The spatial gradient is minus the atomic derivative.
+      open(newunit=iunit,file='ForceBS.feature_force',
+     &     status='new',action='write')
+      do ia=1,nua
+        write(iunit,'(i6,12es24.15)') ia,terms(:,ia,:)
+      enddo
+      close(iunit)
+      end subroutine feature_bs
+
+      subroutine feature_bs_hessian(is,io,d,hess)
+C     phiatm multiplies the radial spline by a solid harmonic.
+      use atm_types, only: species
+      use radial, only: rad_func,rad_get
+      use spher_harm, only: rlylm
+      use sys, only: die
+      integer, intent(in) :: is,io
+      real(dp), intent(in) :: d(3)
+      real(dp), intent(out) :: hess(3,3)
+      type(rad_func), pointer :: f
+      real(dp) :: r,y,yp,ypp,t,q(3),ylm(9),gylm(3,9),hy(3,3),c
+      integer :: l,m,k,ilm,i,j
+
+      hess=0._dp
+      f=>species(is)%orbnl(species(is)%orb_index(io))
+      l=species(is)%orb_l(io)
+      m=species(is)%orb_m(io)
+      if (l.gt.2) call die('ForceBS orbital requires l <= 2')
+      r=sqrt(sum(d*d))+1.e-20_dp
+      if (r.gt.f%cutoff-1.e-12_dp) return
+      if (f%n.lt.2) call die('ForceBS invalid radial spline')
+      ilm=l*l+l+m+1
+      call rlylm(l,d,ylm,gylm)
+      hy=0._dp
+      if (l.eq.2) then
+        c=sqrt(5._dp/(4._dp*acos(-1._dp)))
+        select case(m)
+        case (-2)
+          hy(1,2)=sqrt(3._dp)*c
+          hy(2,1)=hy(1,2)
+        case (-1)
+          hy(2,3)=-sqrt(3._dp)*c
+          hy(3,2)=hy(2,3)
+        case (0)
+          hy(1,1)=-c
+          hy(2,2)=-c
+          hy(3,3)=2._dp*c
+        case (1)
+          hy(1,3)=-sqrt(3._dp)*c
+          hy(3,1)=hy(1,3)
+        case (2)
+          hy(1,1)=sqrt(3._dp)*c
+          hy(2,2)=-hy(1,1)
+        end select
+      endif
+C     The radial spline has zero slope at the origin. Use the
+C     analytic Hessian limit when a mesh point lies on the atom.
+      if (r.lt.1.e-10_dp) then
+        hess=f%f(1)*hy
+        if (l.eq.0) then
+          do i=1,3
+            hess(i,i)=ylm(ilm)*f%d2(1)
+          enddo
+        endif
+        return
+      endif
+
+      call rad_get(f,r,y,yp)
+      k=min(f%n-1,max(1,1+floor(r/f%delta)))
+      t=r/f%delta-(k-1)
+      ypp=(1._dp-t)*f%d2(k)+t*f%d2(k+1)
+      q=d/r
+      do i=1,3
+        do j=1,3
+          hess(i,j)=ylm(ilm)*(ypp-yp/r)*q(i)*q(j)
+     &           +yp*(q(i)*gylm(j,ilm)+q(j)*gylm(i,ilm))
+     &           +y*hy(i,j)
+          if (i.eq.j) hess(i,j)=hess(i,j)+ylm(ilm)*yp/r
+        enddo
+      enddo
+      end subroutine feature_bs_hessian
+
       end module m_dhscf
