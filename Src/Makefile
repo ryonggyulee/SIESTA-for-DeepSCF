@@ -138,7 +138,7 @@ OBJS =  automatic_cell.o atom_options.o \
         cell_fire_optim.o m_fire_para.o m_fire_mixing.o write_raw_efs.o \
         pdos2g.o pdos2k.o pdos3g.o pdos3k.o spinorbit.o moments.o \
 	fsiesta_mpi.o \
-        final_H_f_stress.o \
+        final_H_f_stress.o harris_foulkes_force.o harris_force_response.o \
         debugmpi.o qsort.o save_density_matrix.o \
         m_dscfcomm.o schecomm.o moremeshsubs.o \
         domain_decom.o printmatrix.o mmio.o pspltm1.o lenstr.o \
@@ -686,6 +686,7 @@ dftu.o: precision.o radial.o
 dftu_specs.o: alloc.o atm_types.o atmparams.o atom.o atom_options.o
 dftu_specs.o: basis_specs.o basis_types.o interpolation.o m_cite.o parallel.o
 dftu_specs.o: precision.o pseudopotential.o radial.o sys.o units.o
+dhscf.o: harris_force_response.o
 dhscf.o: alloc.o atm_types.o atmfuncs.o atomlist.o delk.o dfscf.o
 dhscf.o: dipole.o doping_uniform.o files.o
 dhscf.o: forhar.o iogrid_netcdf.o m_charge_add.o m_efield.o m_hartree_add.o
@@ -749,6 +750,12 @@ fermid.o: errorf.o parallel.o precision.o sys.o
 fft.o: alloc.o fft1d.o m_timer.o mesh.o parallel.o parallelsubs.o precision.o
 fft.o: sys.o
 fft1d.o: parallel.o precision.o sys.o
+harris_force_response.o: precision.o atomlist.o atm_types.o atmfuncs.o mesh.o meshphi.o
+harris_force_response.o: m_iorho.o rhoofd.o
+harris_force_response.o: moremeshsubs.o parallel.o radial.o spher_harm.o sys.o
+harris_foulkes_force.o: harris_force_response.o
+harris_foulkes_force.o: precision.o atomlist.o siesta_geom.o sparse_matrices.o m_ntm.o m_spin.o files.o
+harris_foulkes_force.o: naefs.o dnaefs.o kinefsm.o nlefsm.o overfsm.o dhscf.o iofa.o
 final_H_f_stress.o: alloc.o atomlist.o class_SpData1D.o class_SpData2D.o
 final_H_f_stress.o: compute_max_diff.o dftu.o dftu_specs.o dnaefs.o files.o
 final_H_f_stress.o: grdsam.o kinefsm.o m_dipol.o m_energies.o m_forces.o

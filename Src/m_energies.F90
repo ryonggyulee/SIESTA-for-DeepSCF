@@ -43,6 +43,7 @@ module m_energies
   real(dp):: FreeEharris! Free energy computed with Harris total energy
   real(dp):: Uatm       ! Harris hartree electron energy,  calculated in dhscf
   real(dp):: Uscf       ! SCF hartree electron energy,  calculated in dhscf
+  real(dp):: Etot_harris ! Band sum with input-density double-counting corrections
   real(dp):: Ebs        ! Band-structure energy, Tr(DM*H), calculated in compute_dm
   real(dp):: Eso        ! Spin-orbit energy
   real(dp):: Edftu      
@@ -93,6 +94,7 @@ contains
     FreeEharris = 0._dp
     Uatm = 0._dp
     Uscf = 0._dp
+    Etot_harris = 0._dp
     Ebs = 0._dp
     Eso = 0._dp
     Edftu = 0._dp      

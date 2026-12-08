@@ -36,7 +36,7 @@ contains
     external :: io_assign, io_close
 
     ! Internal 
-    character(len=label_length+4) :: fname
+    character(len=label_length+1+len(suffix)) :: fname
     integer :: ia, iu, ix
     real(dp) :: tmp
 

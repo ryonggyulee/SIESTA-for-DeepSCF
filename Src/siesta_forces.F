@@ -119,7 +119,7 @@
       logical               :: time_is_up
       character(len=40)     :: tmp_str
       
-      external :: die, message
+      external :: die, message, write_harris_foulkes_force
 
       real(dp) :: Qcur
 #ifdef SIESTA__FLOOK
@@ -556,12 +556,19 @@
 !     Note that this call will no longer overwrite H while computing the
 !     final energies, forces and stresses...
 
-!     Non-scf calculcation
+!     Non-SCF calculation
       if (nscf .eq. 0) then
         call setup_hamiltonian( iscf )
-        call post_scf_work( istep, iscf , SCFconverged )
+        if (read_charge_fix) then
+          call post_scf_work( istep, iscf , SCFconverged )
+        endif
         call compute_dm( iscf )
         call compute_energies(iscf)
+        if (harris_foulkes_force) call write_harris_foulkes_force()
+!       With an unfixed density, evaluate final forces using DM_out.
+        if (.not. read_charge_fix) then
+          call post_scf_work( istep, iscf , SCFconverged )
+        endif
       else if (fdf_get("compute-forces",.true.)) then
          call post_scf_work( istep, iscf , SCFconverged )
 #ifdef SIESTA__PEXSI
