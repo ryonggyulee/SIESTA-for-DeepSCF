@@ -38,6 +38,7 @@ CONTAINS
       use fdf,             only: fdf_get
       use siesta_options,  only: g2cut, Temp
       use siesta_options,  only: mix_charge, mixH
+      use siesta_options,  only: read_charge, harris_foulkes_etot
       use sparse_matrices, only: listh, listhptr, numh, maxnh
       use sparse_matrices, only: H
       use sparse_matrices, only: Dscf, Dold
@@ -75,6 +76,10 @@ CONTAINS
 !     Compute the band-structure energy
 
       call compute_EBS()
+      ! Use the grid terms of the Hamiltonian just diagonalized, before
+      ! compute_correct_EKS can replace them with output-density terms.
+      if (harris_foulkes_etot) Etot_harris = Ebs - Uscf + Dxc_pcc &
+                                           + Ena + Uatm - Enaatm - Eions
     
       ! These energies were calculated in the latest call to
       ! setup_hamiltonian, using as ingredient D_in 
@@ -127,6 +132,10 @@ CONTAINS
       else if (mixH) then
          ! not needed
       else if (mix_charge) then
+         call compute_correct_EKS()
+      endif
+
+      if (read_charge) then
          call compute_correct_EKS()
       endif
 
@@ -250,7 +259,8 @@ CONTAINS
                   ntm, ifa, istr, ihmat, filesOut,                          &
                   maxnh, numh, listhptr, listh, Dscf, Datm,                 &
                   maxnh, dummy_H, Enaatm, Enascf, Uatm, Uscf, DUscf, DUext, &
-                  Exc, Dxc, dipol, dummy_stress, dummy_fa, dummy_stress)
+                  Exc, Dxc, dipol, dummy_stress, dummy_fa, dummy_stress,    &
+                  Dxc_pcc_out=Dxc_pcc)
       ! (when mix_charge is true, rhog will contain the output rho(G))
 
       call update_DEna()

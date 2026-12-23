@@ -1,29 +1,74 @@
-SIESTA is a program for efficient electronic structure calculations
-and ab initio molecular dynamics simulations of molecules and
-solids in the framework of Density-Functional Theory (DFT).
-SIESTA's efficiency stems from the use of a basis set of
-strictly-localized atomic orbitals. A very important feature of the
-code is that its accuracy and cost can be tuned in a wide range, from
-quick exploratory calculations to highly accurate simulations matching
-the quality of other approaches, such as plane-wave methods.
+# SIESTA for DeepSCF
 
-The main web page for the project is at [icmab.es/siesta](https://icmab.es/siesta).
+This SIESTA 4.1.5 fork supports [DeepSCF](https://doi.org/10.1038/s41524-024-01433-0),
+which predicts self-consistent valence densities from an initial density and
+grid-projected atomic features. The fork writes the input features and
+evaluates a predicted density at a supplied geometry.
 
-Further information:
+## Build
 
-* Siesta development is multi-pronged, with stable, beta, and various
-other branches with the latest features. A guide to the different
-versions can be found
-[in the project wiki](https://gitlab.com/siesta-project/siesta/-/wikis/Guide-to-Siesta-versions).
+From the checkout root, build in a fresh object directory.
 
-* TranSiesta is now part of the executable, see the documentation for details.
+~~~sh
+mkdir -p Obj
+cd Obj
+sh ../Src/obj_setup.sh
+# Install or configure arch.make for your compiler, MPI, and libraries.
+make -j2 siesta
+~~~
 
-* The LaTeX source for the manual is in Docs/siesta.tex. Assuming you have
-a working Tex/LaTeX installation, you can type `make final` to generate a pdf file.
-Alternatively, manuals in pdf can be found in the Documentation section of the main web page.
+Check that the generated Makefile's `VPATH` points to this checkout's
+`Src/` tree. See the [SIESTA documentation](https://docs.siesta-project.org/projects/siesta/en/stable/)
+for compiler and library setup.
 
-* Tutorial material can be found also in the Documentation section of the main web page.
+## Fixed-density molecular evaluation
 
-For bug reports, and other code suggestions, please follow the guidelines
-in the file Docs/REPORTING_BUGS
+Place the predicted valence density in `In.RHO` in the calculation's working
+directory. Use the matching geometry, basis, pseudopotentials, real-space
+mesh, k points, and occupations. For the non-self-consistent total-energy
+comparison, use the following single-point input.
 
+~~~text
+MD.NumCGsteps        0
+SolutionMethod       Diagon
+MaxSCFIterations     0
+SCF.MustConverge     .false.
+SCF.Mix.First        .false.
+SCF.Read.Charge      .true.
+SCF.Read.Charge.Fix  .true.
+Harris-Foulkes.Etot   .true.
+~~~
+
+With zero SCF iterations, this fork diagonalizes the input Hamiltonian once
+outside the SCF loop. The final energy block gives `Total` in eV.
+`Harris-Foulkes.Etot T` adds `Etot_harris`. To evaluate
+the KS energy of the output orbitals, run a second calculation with the
+same `In.RHO` and zero SCF iterations. Set `SCF.Read.Charge.Fix .false.`,
+`SCF.Mix DM`, and `SCF.Want.Variational.EKS .true.`, then read `Total`.
+
+The Harris–Foulkes energy uses the occupied band sum and input grid terms
+before the output density replaces them. The partial-core correction is
+included in `Dxc_pcc`.
+
+~~~text
+Etot_harris = Ebs - Uscf + Dxc_pcc + Ena + Uatm - Enaatm - Eions
+~~~
+
+The optional `Harris-Foulkes.Force` mode requires one rank, an unpolarized
+density and matching `ForceBS.xckernel` and `ForceBS.feature_vjp` files.
+Leave `SIESTA_HARRIS_RESPONSE` unset unless you trust the command it runs.
+
+## Grid features
+
+Enable these options in the input preparation calculation to write the
+grid features DeepSCF uses.
+
+| FDF option | Files written |
+|---|---|
+| `SaveIonicCharge .true.` | `Chlocal` |
+| `SaveNewFeature .true.` | `rhoatom`, `rhoover`, `grd`, `tau`, `tau_tf`, `tau_vw`, `alpha`, `elf` |
+
+## Development
+
+Keep the fork minimal. Reuse SIESTA routines and preserve the standard SCF
+path. Follow the [coding guidelines](Docs/developer/ford-pages/contributions.md#code-development).

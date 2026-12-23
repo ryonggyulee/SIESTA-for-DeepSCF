@@ -13,7 +13,7 @@
      &                  cell, ntm, ifa, istr, maxnd,
      &                  maxnh, numh, listhptr, listh, Dscf, Datm, Hmat,
      &                  Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
-     &                  Exc, Dxc, dipol, stress, fal, stressl )
+     &                  Exc, Dxc, Dxc_pcc, dipol, stress, fal, stressl )
 
 c ***************************************************************************
 c Final call to dhscf of the scf cycle + grid-cell sampling
@@ -72,6 +72,7 @@ c real*8  duscf  : electrostatic (hartree) energy of rhoscf-rhoatm density
 c real*8  duext  : interaction energy with external electric field
 c real*8  exc    : scf XC energy
 c real*8  dxc    : scf double-counting correction to exc
+c real*8  dxc_pcc: dxc corrected for the partial-core vxc expectation
 c real*8  dipol(3): electric dipole (in a.u.)
 c *********************** DHSCF INPUT AND OUTPUT ****************************
 c real*8  stress(3,3) : stress tensor
@@ -115,7 +116,8 @@ C
      &                  xa(3,na), fal(3,nua)
 
       ! In/out energies
-      real(dp) :: DUscf, DUext, Dxc, Enaatm, Enascf, Exc, Uatm, Uscf
+      real(dp) :: DUscf, DUext, Dxc, Dxc_pcc
+      real(dp) :: Enaatm, Enascf, Exc, Uatm, Uscf
 
 C Internal variables and arrays
  
@@ -125,7 +127,7 @@ C Internal variables and arrays
       real(dp) :: strold(3,3,2)
       ! Average quantities
       real(dp) :: avdipol(3)
-      real(dp) :: avDUscf, avDUext, avDxc
+      real(dp) :: avDUscf, avDUext, avDxc, avDxc_pcc
       real(dp) :: avEnaatm, avEnascf, avExc
       real(dp) :: avUatm, avUscf
       real(dp) :: anpt
@@ -307,7 +309,8 @@ c first (normal) call to DHSCF, ihmat=1 --------------------------------------
      &            ifa, istr, 1, filesOut,
      &            maxnd, numh, listhptr, listh, Dscf, Datm,
      &            maxnh, Hmat, Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
-     &            Exc, Dxc, dipol, stress, fal, stressl)
+     &            Exc, Dxc, dipol, stress, fal, stressl,
+     &            Dxc_pcc_out=Dxc_pcc)
       want_partial_charges = .false.
 
 c Sampling ------------------------------------------------------------------
@@ -340,6 +343,7 @@ c initialize averages with output of regular DHSCF run -----------------------
         avDUscf = DUscf / anpt
         avDUext = DUext / anpt
         avDxc = Dxc / anpt
+        avDxc_pcc = Dxc_pcc / anpt
         avEnaatm = Enaatm / anpt
         avEnascf = Enascf / anpt
         avExc = Exc / anpt
@@ -388,7 +392,8 @@ c loop sampling on displacements making averages ----------------------------
      &                ifa, istr, 0, filesOut,
      &                maxnd, numh, listhptr, listh, Dscf, Datm,
      &                maxnh, Hmat, Enaatm, Enascf, Uatm, Uscf, DUscf,
-     &                DUext, Exc, Dxc, dipol, stress, fal, stressl)
+     &                DUext, Exc, Dxc, dipol, stress, fal, stressl,
+     &                Dxc_pcc_out=Dxc_pcc)
 
           ! Collect the differences
           allfa(:,:,ipt) = fal(:,:) - faold(:,:)
@@ -400,6 +405,7 @@ c loop sampling on displacements making averages ----------------------------
           avDUscf = avDUscf + DUscf / anpt
           avDUext = avDUext + DUext / anpt
           avDxc = avDxc + Dxc / anpt
+          avDxc_pcc = avDxc_pcc + Dxc_pcc / anpt
           avEnaatm = avEnaatm + Enaatm / anpt
           avEnascf = avEnascf + Enascf / anpt
           avExc = avExc + Exc / anpt
@@ -510,6 +516,7 @@ c loop sampling on displacements making averages ----------------------------
         DUscf = avDUscf
         DUext = avDUext
         Dxc = avDxc
+        Dxc_pcc = avDxc_pcc
         Enaatm = avEnaatm
         Enascf = avEnascf
         Exc = avExc

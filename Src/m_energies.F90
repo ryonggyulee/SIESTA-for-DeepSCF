@@ -20,6 +20,7 @@ module m_energies
 
   real(dp):: DUscf      ! Electrostatic energy of (rhoscf- rhoatm), calc. in dhscf
   real(dp):: Dxc        ! Integral((epsxc-Vxc)*Rho), calculated  in dhscf (not used)
+  real(dp):: Dxc_pcc    ! Dxc corrected for the partial-core Vxc expectation
   real(dp):: Ecorrec    ! Energy term eta*DeltaQ, calculated in  ordern
   real(dp):: ef         ! Fermi energy
   real(dp):: efs(2)     ! Fermi energies (only for fixed spin calculations)
@@ -42,6 +43,7 @@ module m_energies
   real(dp):: FreeEharris! Free energy computed with Harris total energy
   real(dp):: Uatm       ! Harris hartree electron energy,  calculated in dhscf
   real(dp):: Uscf       ! SCF hartree electron energy,  calculated in dhscf
+  real(dp):: Etot_harris ! Band sum with input-density double-counting corrections
   real(dp):: Ebs        ! Band-structure energy, Tr(DM*H), calculated in compute_dm
   real(dp):: Eso        ! Spin-orbit energy
   real(dp):: Edftu      
@@ -69,6 +71,7 @@ contains
     DUext = 0._dp
     DUscf = 0._dp
     Dxc = 0._dp
+    Dxc_pcc = 0._dp
     Ecorrec = 0._dp
     ef = 0._dp
     efs = 0._dp
@@ -91,6 +94,7 @@ contains
     FreeEharris = 0._dp
     Uatm = 0._dp
     Uscf = 0._dp
+    Etot_harris = 0._dp
     Ebs = 0._dp
     Eso = 0._dp
     Edftu = 0._dp      

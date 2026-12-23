@@ -240,7 +240,7 @@
      .            maxnh, numh, listhptr, listh, Dscf, Datm,
      .            maxnh, H, Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
      .            Exc, Dxc, dipol, stress, fal, stressl,
-     .            use_rhog_in)
+     .            use_rhog_in, Dxc_pcc_out=Dxc_pcc)
 
       ! This statement will apply to iscf = 1, for example, when
       ! we do not use rhog_in. Rhog here is always the charge used to

@@ -210,7 +210,7 @@
      &             ucell, ntm, ifa, istr, maxnh,
      &             maxnh, numh, listhptr, listh, Dscf, Datm, H_tmp,
      &             Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
-     &             Exc, Dxc, dipol, stress, fal, stressl )
+     &             Exc, Dxc, Dxc_pcc, dipol, stress, fal, stressl )
 
       ! Orthonormalization forces
       call overfsm( na_u, na_s, no_l, no_s, scell, xa, indxua, rmaxo,

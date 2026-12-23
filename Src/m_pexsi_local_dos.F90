@@ -59,7 +59,8 @@
             ntm, 0, 0, 0, filesOut,                  &
             maxnh, numh, listhptr, listh, Dscf, Datm, maxnh, H, &
             Enaatm, Enascf, Uatm, Uscf, DUscf, DUext, Exc, Dxc, &
-            dummy_dipol, dummy_str, fa, dummy_strl )
+            dummy_dipol, dummy_str, fa, dummy_strl,              &
+            Dxc_pcc_out=Dxc_pcc )
     endif
   
   END subroutine pexsi_local_dos

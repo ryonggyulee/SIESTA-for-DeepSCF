@@ -116,6 +116,9 @@
       use m_ts_electype,  only : Elec_ortho2semi_inf
       use m_ts_voltage,   only : ts_init_voltage
 
+      use siesta_options, only : save_new_feature
+      use m_iorho,        only : write_rho
+
       implicit none
       integer, intent(in)     :: nspin, norb, iaorb(norb), iphorb(norb),
      &                           nuo, nuotot, nua, na, isa(na),
@@ -144,6 +147,18 @@
       ! Transport direction (unit-cell aligned)
       integer                 :: iE
       logical :: is_ortho
+
+! new feature  =======================================================
+      integer                 :: ip
+      real(grid_p), pointer   :: kin(:), rhoover(:), grd(:,:),
+     &                           grdtot(:), kintot(:),
+     &                           kinueg(:), kinvw(:),
+     &                           alpha(:), elf(:),
+     &                           grdx(:), grdy(:), grdz(:)
+      real(grid_p), pointer   :: fsrc(:), fdst(:)
+      real(dp) :: PI
+      real(dp) :: rhotot, aux
+!====================================================================
 !--------------------------------------------------------------------- BEGIN
 #ifdef DEBUG
       call write_debug( '    PRE dhscf_init' )
@@ -502,6 +517,210 @@ C ----------------------------------------------------------------------
          
       end if
 
+
+
+! Save new features
+
+      if (save_new_feature) then
+
+        nullify( rhoover )
+        nullify( kin, grd, kintot, grdtot )
+        nullify( kinueg, kinvw, elf, alpha)
+        nullify( grdx, grdy, grdz )
+
+
+        ! (0) Calcualte atomic and overlap density
+
+        call write_rho( 'rhoatom', cell, ntm, nsm, ntpl, 1, rhoatm )
+
+
+        call re_alloc( rhoover, 1, ntpl, 'rhoover','dhscf')
+        if (nodes.gt.1) then
+             call setMeshDistr( QUADRATIC, nsm, nsp,
+     &                          nml, nmpl, ntml, ntpl )
+        endif
+        call re_alloc( rhoatm_par, 1, ntpl, 'rhoatm_par','dhscf' )
+
+        call rhoov( norb, nmpl, datm, rhoatm_par, iaorb, iphorb, isa )
+
+
+C       Set the UNIFORM distribution again and copy DRho to it
+        if (nodes.gt.1) then
+           call setMeshDistr( UNIFORM, nsm, nsp, nml, nmpl, ntml, ntpl )
+        endif
+
+        ! Sequential to be able to write it out
+        ! if nodes==1, this call will just reorder
+        call distMeshData( QUADRATIC, rhoatm_par,
+     &                     UNIFORM, rhoover, TO_SEQUENTIAL )
+
+        call de_alloc( rhoatm_par, 'DRho_par','dhscf' )
+        call write_rho('rhoover', cell, ntm, nsm, ntpl, 1, rhoover)
+        call de_alloc( rhoover, 'rhoover', 'dhscf' )
+
+! -------
+! Kinetic energy density analysis
+! -------
+
+! (1) Gradient density
+
+         call re_alloc( grdx, 1, ntpl, 'grdx', 'dhscf' )
+         call re_alloc( grdy, 1, ntpl, 'grdy', 'dhscf' )
+         call re_alloc( grdz, 1, ntpl, 'grdz', 'dhscf' )
+         call re_alloc( grdtot, 1, ntpl, 'grdtot', 'dhscf' )
+
+         if (nodes.gt.1) then
+               call setMeshDistr( QUADRATIC, nsm, nsp,
+     &                            nml, nmpl, ntml, ntpl )
+         endif
+
+         call re_alloc( grd, 1, 3, 1, ntpl, 'grd', 'dhscf')
+
+         call grddens( norb, nmpl, datm, grd, iaorb, iphorb, isa )
+
+         ! Gradient density along x-axis
+         fsrc => grd(1,:)
+         fdst => grdx(:)
+         call distMeshData( QUADRATIC, fsrc,
+     &                      UNIFORM, fdst, TO_SEQUENTIAL )
+
+         ! Gradient density along y-axis
+         fsrc => grd(2,:)
+         fdst => grdy(:)
+         call distMeshData( QUADRATIC, fsrc,
+     &                      UNIFORM, fdst, TO_SEQUENTIAL )
+
+         ! Gradient density along z-axis
+         fsrc => grd(3,:)
+         fdst => grdz(:)
+         call distMeshData( QUADRATIC, fsrc,
+     &                      UNIFORM, fdst, TO_SEQUENTIAL )
+
+         call de_alloc ( grd, 'grd', 'dhscf')
+
+         if (nodes.gt.1) then
+           call setMeshDistr( UNIFORM, nsm, nsp,
+     &                        nml, nmpl, ntml, ntpl )
+         endif
+
+
+         grdtot(:) = 0.0_grid_p
+         do ip = 1, ntpl
+            grdtot(ip) = grdtot(ip) +
+     &                    (grdx(ip)**2.0_dp +
+     &                     grdy(ip)**2.0_dp +
+     &                     grdz(ip)**2.0_dp)**0.5_dp
+         enddo
+
+         call write_rho('grd',cell,ntm,nsm,ntpl,1,grdtot)
+         call de_alloc( grdx, 'grdx', 'dhscf' )
+         call de_alloc( grdy, 'grdy', 'dhscf' )
+         call de_alloc( grdz, 'grdz', 'dhscf' )
+
+
+! (2) Kinentic energy density
+! J. Chern. Phys., Vol. 92. No.9, 1 May 1990
+
+! positive-definite kinetic energy density (unit: Hartree)
+
+         call re_alloc( kintot, 1, ntpl, 'kintot', 'dhscf' )
+
+         if (nodes.gt.1) then
+               call setMeshDistr( QUADRATIC, nsm, nsp,
+     &                            nml, nmpl, ntml, ntpl )
+         endif
+
+         call re_alloc( kin, 1, ntpl, 'kin', 'dhscf')
+
+         call kindens( norb, nmpl, datm, kin, iaorb, iphorb, isa )
+
+         ! Sequential to be able to write it out
+         ! if nodes==1, this call will just reorder
+         call distMeshData( QUADRATIC, kin,
+     &                      UNIFORM, kintot, TO_SEQUENTIAL )
+
+         call de_alloc ( kin, 'kin', 'dhscf')
+
+         if (nodes.gt.1) then
+!          Everything back to UNIFORM, sequential
+           call setMeshDistr( UNIFORM, nsm, nsp,
+     &                        nml, nmpl, ntml, ntpl )
+         endif
+
+         call write_rho('tau',cell,ntm,nsm,ntpl,1,kintot)
+
+! Uniform electron gas kinetic energy density (unit: Hartree)
+         call re_alloc(kinueg, 1, ntpl, 'kinueg','dhscf')
+
+         kinueg(:) = 0.0_grid_p
+         PI = 4*ATAN(1.0_dp)
+
+         do ip = 1, ntpl
+             rhotot = rhoatm(ip) ! 2 * rho_sigma (non-pol)
+             if ( rhotot .gt. tiny ) then
+               kinueg(ip) =(3.0_dp/10.0_dp) *
+     &                       (3.0_dp * PI**2.0_dp)**(2.0_dp/3.0_dp) *
+     &                       rhotot**(5.0_dp/3.0_dp)
+             else
+               kinueg(ip) = 0.0_dp
+             endif
+         enddo
+
+         call write_rho('tau_tf',cell,ntm,nsm,ntpl,1,kinueg)
+
+! von Weiszacker kinetic (unit: Hartree)
+         call re_alloc(kinvw, 1, ntpl, 'kinvw','dhscf')
+
+         kinvw(:) = 0.0_dp
+         do ip = 1, ntpl
+             rhotot = rhoatm(ip) ! 2 * rho_sigma (non-pol)
+             if ( rhotot .gt. tiny ) then
+               kinvw(ip) = (1.0_dp/8.0_dp) * grdtot(ip)**2.0_dp
+     &                     / rhotot
+             else
+               kinvw(ip) = 0.0_dp
+             endif
+         enddo
+
+         call write_rho('tau_vw',cell,ntm,nsm,ntpl,1,kinvw)
+         call de_alloc( grdtot, 'grdtot', 'dhscf' )
+
+! Alpha
+         call re_alloc(alpha, 1, ntpl,'alpha','dhscf')
+         alpha(:) = 0.0_dp
+
+         do ip = 1, ntpl
+            if ( kinueg(ip) .gt. tiny ) then
+              alpha(ip) = alpha(ip) +
+     &          abs(kintot(ip)/2.0_dp - kinvw(ip)) /
+     &             (kinueg(ip))
+            else
+              alpha(ip) = 1.0_dp / tiny
+            endif
+         enddo
+
+         call write_rho('alpha',cell,ntm,nsm,ntpl,1,alpha)
+
+! ELF
+         call re_alloc(elf, 1, ntpl, 'elf','dhscf')
+         elf(:) = 0.0_dp
+         do ip = 1, ntpl
+             elf(ip) = elf(ip) +
+     &                       1 / ( 1.0_dp + alpha(ip)**2.0_dp )
+         enddo
+
+         call write_rho('elf',cell,ntm,nsm,ntpl,1,elf)
+
+         call de_alloc( kinvw, 'kintot', 'dhscf' )
+         call de_alloc( kinueg, 'grdtot', 'dhscf' )
+         call de_alloc( kintot, 'kintot', 'dhscf' )
+         call de_alloc( alpha, 'alpha', 'dhscf' )
+         call de_alloc( elf, 'elf', 'dhscf' )
+
+         save_new_feature = .false.
+
+      endif ! new save_new_feature
+
       frstme = .false.
 
       call timer( 'DHSCF_Init', 2 )
@@ -518,7 +737,8 @@ C ----------------------------------------------------------------------
      &                  listdptr, listd, Dscf, datm, maxnh, Hmat,
      &                  Enaatm, Enascf, Uatm, Uscf, DUscf, DUext, 
      &                  Exc, Dxc, dipol, stress, Fal, stressl,
-     &                  use_rhog_in, charge_density_only )
+     &                  use_rhog_in, charge_density_only,
+     &                  Dxc_pcc_out, harris_response )
 
 C
 C Calculates the self-consistent field contributions to Hamiltonian
@@ -583,6 +803,8 @@ C real*8  Exc    : SCF exchange-correlation energy
 C real*8  Dxc    : SCF double-counting correction to Exc
 C                    Dxc = integral of ( (epsxc - Vxc) * Rho )
 C                    All energies in Rydbergs
+C real*8  Dxc_pcc_out : Dxc corrected for the partial-core
+C                    contribution to the Vxc expectation value
 C real*8  dipol(3): Electric dipole (in a.u.)
 C                   only when the system is a molecule/slab
 C ----------------------------------------------------------------------
@@ -616,13 +838,15 @@ C     Modules
       use sys,           only  : die, bye
       use mesh,          only  : nsm, nsp, meshLim
       use parsing
-      use m_iorho,       only  : write_rho
+      use m_iorho,       only  : write_rho, read_rho
+      use m_harris_force_response, only: harris_mesh_response
       use m_forhar,      only  : forhar
       use alloc,         only  : re_alloc, de_alloc
       use files,         only  : slabel
       use files,         only  : filesOut_t ! derived type for output file names
       use siesta_options, only : harrisfun, save_initial_charge_density
       use siesta_options, only : analyze_charge_density_only
+      use siesta_options, only : read_charge, read_charge_fix
       use meshsubs,       only : LocalChargeOnMesh
       use meshsubs,       only : PartialCoreOnMesh
       use meshsubs,       only : NeutralAtomOnMesh
@@ -699,6 +923,8 @@ C     Modules
 
       logical, intent(in), optional :: use_rhog_in
       logical, intent(in), optional :: charge_density_only
+      type(harris_mesh_response), optional :: harris_response
+      real(dp), intent(out), optional :: Dxc_pcc_out
 
 C ----------------------------------------------------------------------
 C Routines called internally:
@@ -766,7 +992,7 @@ C ----------------------------------------------------------------------
 
 C     Local variables
       integer  :: i, ia, ip, ispin, nsd, np_vac
-      real(dp) :: b1Xb2(3), const, DEc, DEx, DStres(3,3),
+      real(dp) :: b1Xb2(3), const, DEc, DEx, E_pcc_xc, DStres(3,3),
      &            Ec, Ex, rhotot, x0(3), volume, Vmax_vac, Vmean_vac
 
       logical :: use_rhog
@@ -788,7 +1014,6 @@ C     Local variables
 !     Interface to JMS's SiestaXC
       integer       :: myBox(2,3)
       real(dp) :: stressXC(3,3)
-
 C     Work arrays
       real(grid_p), pointer :: Vscf(:,:), Vscf_par(:,:),
      &                         DRho(:,:), DRho_par(:,:),
@@ -801,7 +1026,7 @@ C     Work arrays
 
 #ifdef MPI
       integer  :: MPIerror
-      real(dp) :: sbuffer(7), rbuffer(7)
+      real(dp) :: sbuffer(8), rbuffer(8)
 #endif
 
 #ifdef DEBUG
@@ -900,6 +1125,11 @@ C ----------------------------------------------------------------------
       else if (read_charge_cdf) then
          call read_grid_netcdf(ntm(1:3),nspin,ntpl,DRho,"Rho")
          read_charge_cdf = .false.
+      else if (read_charge .or. present(harris_response)) then
+         call read_rho('In.RHO',cell,ntm,nsm,ntpl,nspin,DRho) ! predicted rho
+         if ( .not. read_charge_fix) then
+             read_charge = .false.
+         endif
       else if (read_deformation_charge_cdf) then
          call read_grid_netcdf(ntm(1:3),nspin,ntpl,DRho,"DeltaRho")
          ! Add to diagonal components only
@@ -977,6 +1207,10 @@ C       Set the UNIFORM distribution again and copy DRho to it
         endif
 
       endif
+
+      if (present(harris_response)) call harris_response%
+     &   build_density_response(cell,ntm,ntml,nmpl,DRho(:,1),norb,
+     &      maxnd,numd,listdptr,listd,Dscf,nuo,nuotot,iaorb,iphorb,isa)
 
       if (mix_charge) then
          ! Save fourier transform of charge density
@@ -1162,6 +1396,7 @@ C ----------------------------------------------------------------------
      &       DRho, "DeltaRho")
 #endif
       endif
+
 
       if (present(charge_density_only)) then 
          if (charge_density_only) then
@@ -1568,8 +1803,39 @@ C ----------------------------------------------------------------------
      &        (sqrt(sum(Vscf(:,ispin)**2)),ispin=1,nspin)
       end if
       
+      if (present(harris_response)) call harris_response%
+     &   export_xc_grids(cell,ntm,DRho(:,1),Vscf(:,1))
+
       Exc =  Ex +  Ec
       Dxc = DEx + DEc
+
+C ----------------------------------------------------------------------
+C Partial-core correction to the XC double-counting term used with Ebs
+C
+C cellXC returns the double-counting term for the density passed to it:
+C   Dxc = Exc[rho_v+rho_pcc]
+C       - Sum_s Integral[(rho_v,s+rho_pcc/nsd)*Vxc_s] dr
+C The band energy contains only the valence-density expectation of Vxc.
+C The correction appropriate for combination with Ebs is therefore:
+C   Dxc_pcc = Dxc
+C             + Sum_s Integral[(rho_pcc/nsd)*Vxc_s] dr
+C At this point Vscf contains only Vxc; Vaux has not yet been added.
+C ----------------------------------------------------------------------
+      E_pcc_xc = 0._dp
+      if (npcc .eq. 1) then
+!$OMP parallel do default(shared), private(ip,ispin),
+!$OMP& reduction(+:E_pcc_xc)
+         do ispin = 1, nsd
+            do ip = 1, ntpl
+               E_pcc_xc = E_pcc_xc
+     &              + real(rhopcc(ip),dp)
+     &              * real(Vscf(ip,ispin),dp)
+     &              * real(rnsd,dp)
+            enddo
+         enddo
+!$OMP end parallel do
+         E_pcc_xc = E_pcc_xc * dvol
+      endif
 
 !     Vscf contains only Vxc, and is UNIFORM and sequential
 !     Now we add up the other contributions to it, at 
@@ -1685,7 +1951,8 @@ C     Global reduction of Uscf/DUscf/Uatm/Enaatm/Enascf
          sbuffer(7) = Dxc
       endif
 
-      call MPI_AllReduce( sbuffer, rbuffer, 7, MPI_double_precision,
+      sbuffer(8) = E_pcc_xc
+      call MPI_AllReduce( sbuffer, rbuffer, 8, MPI_double_precision,
      &                     MPI_Sum, MPI_Comm_World, MPIerror )
       Uscf   = rbuffer(1)
       DUscf  = rbuffer(2)
@@ -1696,7 +1963,10 @@ C     Global reduction of Uscf/DUscf/Uatm/Enaatm/Enascf
          Exc    = rbuffer(6)
          Dxc    = rbuffer(7)
       endif
+      E_pcc_xc = rbuffer(8)
 #endif /* MPI */
+
+      if (present(Dxc_pcc_out)) Dxc_pcc_out = Dxc + E_pcc_xc
 
 C     Add contribution to stress from the derivative of the Jacobian of ---
 C     r->r' (strained r) in the integral of Vna*(rhoscf-rhoatm)
@@ -1721,6 +1991,8 @@ C       Start time counter for force calculation part
         call timer( 'DHSCF4', 1 )
 
 C       Find contribution of partial-core-correction
+        if (present(harris_response)) call harris_response%
+     &     set_core_potential(cell,ntm,Vscf(:,1))
         if (npcc .eq. 1) then
           call reord( rhopcc, rhopcc, nml, nsm, TO_CLUSTER )
           call reord( Vaux, Vaux, nml, nsm, TO_CLUSTER )
@@ -1749,6 +2021,9 @@ C       Find contribution of partial-core-correction
      &            (sqrt(sum(Vscf(:,ispin)**2)),ispin=1,nsd)
           end if
         endif
+
+        if (present(harris_response)) call harris_response%
+     &     set_valence_fields(Vscf(:,1),Vaux,DRho(:,1))
 
         if ( harrisfun) then
 !         Forhar deals internally with its own needs

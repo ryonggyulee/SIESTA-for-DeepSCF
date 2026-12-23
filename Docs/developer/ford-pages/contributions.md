@@ -21,6 +21,11 @@ To begin development please follow the following FAQs:
 
 ## Code development
 
+Keep DeepSCF changes small and local. Reuse SIESTA routines, checks and
+naming conventions. Keep routines short and add checks only where they
+protect correctness. Comment on non-obvious signs, units and dependencies
+between calculation steps.
+
 All code *must* adhere to the following rules.
 
 ### Fortran version

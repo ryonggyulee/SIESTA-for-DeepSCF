@@ -309,6 +309,7 @@
       integer              :: i
 
       first_scf_step = (iscf == 1)
+
       ! Only print out full decomposition at very beginning and end.
       if ((istp==1.and.first_scf_step).or.final) then
         write(6,'(/,a,/,(a,f17.6))')
@@ -324,6 +325,8 @@
      .     'siesta: DUscf   =', DUscf/eV,
      .     'siesta: DUext   =', DUext/eV,
      .     'siesta: Exc     =', Exc/eV,
+     .     'siesta: Dxc     =', Dxc/eV,
+     .     'siesta: Dxc_pcc =', Dxc_pcc/eV,
      .     'siesta: eta*DQ  =', Ecorrec/eV,
      .     'siesta: Emadel  =', Emad/eV,
      .     'siesta: Emeta   =', Emeta/eV,
@@ -332,6 +335,8 @@
      .     'siesta: Eharris =', (Eharrs+Ekinion)/eV,
      .     'siesta: Etot    =', (Etot+Ekinion)/eV,
      .     'siesta: FreeEng =', (FreeE+Ekinion)/eV
+        if (harris_foulkes_etot) write(6,'(a,f17.6)')
+     .     'siesta: Etot_harris =', Etot_harris/eV
         if ( TSrun ) then
         write(6,'(a,f17.6)')
      .     'ts: E-dN      =', NEGF_DE/eV,
@@ -561,6 +566,8 @@
      .    'siesta: ', 'Band Struct. =', Ebs/eV,
      .    'siesta: ',      'Kinetic =', Ekin/eV,
      .    'siesta: ',      'Hartree =', Uscf/eV,
+     .    'siesta: ',          'Dxc =', Dxc/eV,
+     .    'siesta: ',      'Dxc_pcc =', Dxc_pcc/eV,
      .    'siesta: ',      'Edftu   =', Edftu/eV,
      .    'siesta: ',      'Eso     =', Eso/eV,
      .    'siesta: ',   'Ext. field =', DUext/eV,
@@ -569,6 +576,8 @@
      .    'siesta: ',      'Ion-ion =', (Ena+Uatm-Enaatm-Eions)/eV,
      .    'siesta: ',      'Ekinion =', Ekinion/eV,
      .    'siesta: ',        'Total =', (Etot+Ekinion)/eV
+        if (harris_foulkes_etot) write(6,'(a,a15,f15.6)')
+     .     'siesta: ', 'Etot_harris =', Etot_harris/eV
         if ( TSrun ) then
         write(6,'(a,a15,f15.6)')
      .    'ts: ',    'E-dN  =', NEGF_DE/eV,
