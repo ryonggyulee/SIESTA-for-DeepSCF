@@ -625,6 +625,8 @@
      .    'siesta: ',      'Ekinion =', Ekinion/eV,
      .    'siesta: ','D3 dispersion =', Evdw_d3/eV,
      .    'siesta: ',        'Total =', (Etot+Ekinion)/eV
+        if (nscf_from_rho) write(6,'(a,a15,f15.6)')
+     .    'siesta: ',  'Etot_harris =', Eharrs/eV
         if ( TSrun ) then
         write(6,'(a,a15,f15.6)')
      .    'ts: ',    'E-dN  =', NEGF_DE/eV,

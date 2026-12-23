@@ -536,7 +536,7 @@ C ----------------------------------------------------------------------
      &                  listdptr, listd, Dscf, datm, maxnh, Hmat,
      &                  Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
      &                  Exc, Dxc, dipol, stress, Fal, stressl,
-     &                  use_rhog_in, charge_density_only )
+     &                  use_rhog_in, charge_density_only, from_file )
 
 C
 C Calculates the self-consistent field contributions to Hamiltonian
@@ -625,6 +625,7 @@ C Energies in Rydbergs
 C Distances in Bohr
 C ----------------------------------------------------------------------
 C     Modules
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       use precision,     only  : dp, grid_p
 
       use m_char, only: lcase, ucase
@@ -634,7 +635,7 @@ C     Modules
       use fdf
       use mesh,          only  : nsm, nsp, meshLim
       use parsing
-      use m_iorho,       only  : write_rho
+      use m_iorho,       only  : write_rho, read_rho
       use m_forhar,      only  : forhar
       use alloc,         only  : re_alloc, de_alloc
       use files,         only  : slabel
@@ -719,7 +720,10 @@ C     Modules
       type(filesOut_t) filesOut
 
       logical, intent(in), optional :: use_rhog_in
-      logical, intent(in), optional :: charge_density_only
+      logical, intent(in), optional :: charge_density_only, from_file
+      logical :: input_rho
+      real(dp) :: rho_cell(3,3), core_vxc
+      integer :: rho_mesh(3)
 
 C ----------------------------------------------------------------------
 C Routines called internally:
@@ -914,7 +918,22 @@ C ----------------------------------------------------------------------
          else
             use_rhog = .false.
       endif
-      if (use_rhog) then
+      input_rho = .false.
+      if (present(from_file)) input_rho = from_file
+      if (input_rho) then
+         if (acting_efield)
+     &      call die('SCF.Read.Charge does not support fields')
+         if (Node == 0) write(*,'(a)') 'NSCF: Reading In.RHO'
+!        read_rho returns the file header. Never overwrite the
+!        simulation cell or FFT mesh with these values.
+         call read_rho('In.RHO',rho_cell,rho_mesh,nsm,ntpl,nspin,
+     &                 DRho,expected_mesh=ntm)
+         if (.not. all(ieee_is_finite(rho_cell)) .or.
+     &       .not. all(ieee_is_finite(DRho(1:ntpl,1:nspin))))
+     &      call die('Non-finite cell or density in In.RHO')
+         if (maxval(abs(cell-rho_cell)) > 1.e-4_dp)
+     &      call die('In.RHO cell mismatch (tolerance 1e-4 bohr)')
+      else if (use_rhog) then
          ! fourier transform back into drho
          call rhofft(cell, ntml(1), ntml(2), ntml(3), ntm, nspin,
      $                  DRho,rhog_in,BACKWARD)
@@ -1617,6 +1636,28 @@ C ----------------------------------------------------------------------
 
       Exc =  Ex +  Ec
       Dxc = DEx + DEc
+
+!     For input-density Harris only, Dxc must subtract the valence
+!     expectation of Vxc. cellXC included the partial core as well.
+      if (input_rho .and. npcc == 1) then
+         core_vxc = 0._dp
+         do ispin = 1, nsd
+            do ip = 1, ntpl
+               core_vxc = core_vxc + real(rhopcc(ip),dp)
+     &                     * real(Vscf(ip,ispin),dp)
+            enddo
+         enddo
+         core_vxc = core_vxc * dvol / nsd
+#ifdef MPI
+!        BSC reduces Dxc below. gridXC already returned global Dxc.
+         if (.not. use_bsc_cellxc) then
+            call MPI_AllReduce(core_vxc, rbuffer(1), 1,
+     &         MPI_double_precision, MPI_Sum, MPI_Comm_World, MPIerror)
+            core_vxc = rbuffer(1)
+         endif
+#endif
+         Dxc = Dxc + core_vxc
+      endif
 
 !     Vscf contains only Vxc, and is UNIFORM and sequential
 !     Now we add up the other contributions to it, at

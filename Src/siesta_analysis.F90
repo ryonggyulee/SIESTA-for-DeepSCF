@@ -413,6 +413,18 @@ CONTAINS
 
          if (scf_eigenvalues_available .and. IOnode) then
 
+            ! Only label molecular levels for an integer closed shell.
+            if (nscf_from_rho .and. gamma_scf .and. spin%none) then
+               io = nint(qtot / 2)
+               if (io >= 1 .and. io < neigwanted .and. abs(qtot - 2*io) < 1.e-6_dp) then
+                  if (abs(qo(io,1,1)-2) < 1.e-5_dp .and. abs(qo(io+1,1,1)) < 1.e-5_dp) then
+                     write(6,'(a,f15.8)') 'siesta: HOMO (eV) =', eo(io,1,1)/eV
+                     write(6,'(a,f15.8)') 'siesta: LUMO (eV) =', eo(io+1,1,1)/eV
+                     write(6,'(a,f15.8)') 'siesta: HOMO-LUMO gap (eV) =', (eo(io+1,1,1)-eo(io,1,1))/eV
+                  end if
+               end if
+            end if
+
             call ioeig(eo, ef, neigwanted, spin%H, kpoint_scf%N, &
                        no_u, spin%spinor, &
                        kpoint_scf%N, kpoint_scf%k, kpoint_scf%w)

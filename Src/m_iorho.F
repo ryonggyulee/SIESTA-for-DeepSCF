@@ -249,7 +249,8 @@ C Deallocate density buffer memory
 
 !------------------------------------------------------------------------
 
-      subroutine read_rho( fname, cell, mesh, nsm, maxp, nspin, rho)
+      subroutine read_rho( fname, cell, mesh, nsm, maxp, nspin, rho,
+     &                     expected_mesh)
 
 C *********************************************************************
 C Reads the electron density or potential at the mesh points.
@@ -289,6 +290,7 @@ C Arguments
       character(len=*), intent(in) ::     fname
       integer, intent(in)          ::     nsm, maxp, nspin
       integer, intent(out)         ::     mesh(3)
+      integer, optional, intent(in) :: expected_mesh(3)
       real(grid_p), intent(out)    ::     rho(maxp,nspin)
       real(dp), intent(out)        ::     cell(3,3)
 
@@ -296,7 +298,7 @@ C Arguments
 
 C Internal variables and arrays
       character(len=12) :: fform, fileFormat
-      integer    ip, iu, is, np, ns,
+      integer    ip, iu, is, np, ns, ios,
      .           BlockSizeY, BlockSizeZ, ProcessorZ,
      .           meshnsm(3), npl, NRemY, NRemZ,
      .           iy, iz, izm, Ind, ir
@@ -320,9 +322,6 @@ C Work out density block dimensions
      $     call die('ERROR: ProcessorY must be a factor of the' //
      $     ' number of processors!')
       ProcessorZ = Nodes/ProcessorY
-      BlockSizeY = ((((mesh(2)/nsm)-1)/ProcessorY) + 1)*nsm
-      nullify( bdens )
-      call re_alloc( bdens, 1, BlockSizeY*mesh(1), 'bdens', 'read_rho' )
 #else
       ProcessorZ = 1
 #endif
@@ -335,6 +334,7 @@ C Check if input file exists
 
 C Find file format
       fileFormat = fdf_get('SaveGridFunc.Format','binary')
+      if (present(expected_mesh)) fileFormat = 'binary'
       if (leqi(fileFormat,'ASCII')) then
         fform = 'formatted'
       elseif (leqi(fileFormat,'binary')) then
@@ -346,25 +346,39 @@ C Find file format
 C Open file
           if (Node.eq.0) then
             call io_assign( iu )
-            open( iu, file=fname, form=fform, status='old' )
+            open(iu,file=fname,form=fform,status='old',
+     &           action='read',iostat=ios)
+            if (ios /= 0) call die('Cannot open '//trim(fname))
 
 C Read cell vectors and number of points
             if (fform .eq. 'formatted') then
               read(iu,*) cell
               read(iu,*) mesh, ns
             else
-              read(iu) cell
-              read(iu) mesh, ns
+              read(iu,iostat=ios) cell
+              if (ios == 0) read(iu,iostat=ios) mesh, ns
+              if (ios /= 0) call die('Invalid header in '//trim(fname))
             endif
           endif
-          nullify( temp )
-          call re_alloc( temp, 1, mesh(1), 'temp', 'read_rho' )
 #ifdef MPI
           call MPI_Bcast(cell(1,1),9,MPI_double_precision,0,
      .      MPI_Comm_World,MPIerror)
           call MPI_Bcast(mesh,3,MPI_integer,0,MPI_Comm_World,MPIerror)
           call MPI_Bcast(ns,1,MPI_integer,0,MPI_Comm_World,MPIerror)
 #endif
+          if (present(expected_mesh)) then
+             if (any(mesh /= expected_mesh) .or. ns /= nspin)
+     &          call die(trim(fname)//' mesh or spin mismatch')
+          endif
+
+C Allocate only after all nodes know the file dimensions.
+#ifdef MPI
+      BlockSizeY = ((((mesh(2)/nsm)-1)/ProcessorY) + 1)*nsm
+      nullify( bdens )
+      call re_alloc( bdens, 1, BlockSizeY*mesh(1), 'bdens', 'read_rho' )
+#endif
+          nullify( temp )
+          call re_alloc( temp, 1, mesh(1), 'temp', 'read_rho' )
           np = mesh(1) * mesh(2) * mesh(3)
 
 C Get local dimensions
@@ -442,7 +456,9 @@ C If density sub-matrix is local Node 0 then just read it in
 !       or put in some intelligence in all post-processors
 
                     do ir = 1,BlockSizeY
-                      read(iu) temp(1:mesh(1))
+                      read(iu,iostat=ios) temp(1:mesh(1))
+                      if (ios /= 0)
+     &                   call die('Invalid grid in '//trim(fname))
                       rho(Ind+1:Ind+mesh(1),is) =
      $                              real(temp(1:mesh(1)), kind=grid_p)
                       Ind = Ind + mesh(1)
@@ -461,7 +477,9 @@ C If this is Node 0 then read and send density sub-matrix
                   else
 !AG**
                     do ir = 1,BlockSizeY
-                      read(iu) temp(1:mesh(1))
+                      read(iu,iostat=ios) temp(1:mesh(1))
+                      if (ios /= 0)
+     &                   call die('Invalid grid in '//trim(fname))
                       bdens(Ind2+1:Ind2+mesh(1)) =
      $                              real(temp(1:mesh(1)), kind=grid_p)
                       Ind2 = Ind2 + mesh(1)

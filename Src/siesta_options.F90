@@ -138,6 +138,7 @@ MODULE siesta_options
   logical :: writedm_cdf_history   ! Write file with SCF history of DM in netCDF form?
   logical :: writedmhs_cdf ! Write file with DM_in, H, DM_out, and S in netCDF form?
   logical :: writedmhs_cdf_history   ! Write file with SCF history in netCDF form?
+  logical :: nscf_from_rho   ! Single diagonalization of H[In.RHO]
   logical :: read_charge_cdf   ! Read charge density from file in netCDF form?
   logical :: read_deformation_charge_cdf   ! Read deformation charge density from file in netCDF form?
 !

@@ -20,7 +20,7 @@
       use siesta_options, only: fixspin
       use siesta_options, only: savehs, write_coop, fc_save_dhs
       use siesta_options, only: g2cut, temp, nmove
-      use siesta_options, only: recompute_H_after_scf
+      use siesta_options, only: recompute_H_after_scf, nscf_from_rho
       use siesta_options, only: want_dftd3_dispersion
       use sparse_matrices, only: numh, listh, listhptr
       use sparse_matrices, only: H, Dscf, Escf, maxnh
@@ -369,7 +369,8 @@
 
       ! Determine whether anything should be saved
       ! If not, return immediately
-      if ( .not. SCFconverged ) then
+!     A one-shot H[In.RHO] is also ready for HSX output.
+      if (.not. SCFconverged .and. .not. nscf_from_rho) then
         call timer( 'FINAL_HF', 2 )
         return
       endif

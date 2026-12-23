@@ -601,9 +601,17 @@ contains
 
     if ( SIESTA_worker ) then
 !===
+    if (nscf_from_rho) then
+       ! The zero-iteration loop did no mixing. Generate DM_out before
+       ! saving it, and keep H_in for Ebs and subsequent state analysis.
+       SCFconverged = .false.
+       call setup_hamiltonian(iscf)
+       call compute_DM(iscf)
+       call compute_energies(iscf)
+    end if
     call end_of_cycle_save_operations(SCFconverged)
 
-    if ( .not. SCFconverged ) then
+    if (.not. SCFconverged .and. .not. nscf_from_rho) then
        if ( SCFMustConverge ) then
           call message('FATAL','SCF_NOT_CONV: SCF did not converge' // &
                ' in maximum number of steps (required).')

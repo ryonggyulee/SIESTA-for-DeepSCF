@@ -469,9 +469,11 @@ subroutine read_options( na, ns, nspin )
 
   ! SCF Loop parameters ...
   !     Minimum/Maximum number of SCF iterations
+  nscf_from_rho = fdf_get('SCF.Read.Charge', .false.)
   min_nscf = fdf_get('MinSCFIterations',0)
   nscf     = fdf_get('MaxSCFIterations',1000)
   SCFMustConverge = fdf_get('SCF.MustConverge', .true.)
+  if (nscf_from_rho) SCFMustConverge = .false.
   if (ionode) then
      write(6,4) 'redata: Min. number of SCF Iter',min_nscf
      write(6,4) 'redata: Max. number of SCF Iter',nscf
@@ -506,6 +508,7 @@ subroutine read_options( na, ns, nspin )
      ctmp = 'density'
   end if
 
+  if (nscf_from_rho) ctmp = 'DM'
   ctmp = fdf_get('SCF.Mix', trim(ctmp))
   if ( leqi(ctmp, 'charge') .or. &
        leqi(ctmp, 'rho') ) then
@@ -822,7 +825,9 @@ subroutine read_options( na, ns, nspin )
   endif
 
   ! Use continuation DM files
-  if (fdf_defined('UseSaveData')) then
+  if (nscf_from_rho) then
+     usesavedm = .false.
+  else if (fdf_defined('UseSaveData')) then
      usesavedm = fdf_get('DM.UseSaveDM', usesaveddata )
   else
      usesavedm = fdf_get('DM.UseSaveDM', .true. )
@@ -1876,6 +1881,19 @@ subroutine read_options( na, ns, nspin )
   if ( IONode.and.write_hs_history ) &
        write(*,2) 'redata: Saves HSX files in MD/FC simulation'
 
+  if (nscf_from_rho) then
+     if (nscf /= 0 .or. idyn /= 0 .or. nmove /= 0 .or. isolve /= SOLVE_DIAGON) &
+          call die('SCF.Read.Charge requires a Diagon single point with MaxSCFIterations 0')
+     if (mixH .or. mix_charge .or. mix_after_convergence .or. recompute_H_after_scf) &
+          call die('SCF.Read.Charge requires SCF.Mix DM and no final mixing or H recomputation')
+     if (harrisfun .or. read_charge_cdf .or. read_deformation_charge_cdf .or. nspin > 2) &
+          call die('SCF.Read.Charge requires collinear In.RHO without Harris_functional or NetCDF input')
+     if (want_dftd3_dispersion .or. charnet /= 0._dp) &
+          call die('SCF.Read.Charge supports neutral systems without D3')
+     if (fdf_get('SCF.Read.Charge.Fix', .false.)) &
+          call die('Remove SCF.Read.Charge.Fix T. KS requires the output density and Harris uses In.RHO.')
+  end if
+
   if (read_charge_cdf .or. read_deformation_charge_cdf) then
      mix_scf_first = .false.
   endif
@@ -1965,6 +1983,8 @@ subroutine read_options( na, ns, nspin )
   write_coop = fdf_get('COOP.Write', .false.)
   !
   saverho  = fdf_get( 'SaveRho', dumpcharge)
+  if (nscf_from_rho .and. saverho .and. leqi(trim(slabel),'In')) &
+       call die('Choose a different SystemLabel to avoid overwriting In.RHO')
   savedrho = fdf_get( 'SaveDeltaRho',       .false. )
   saverhoxc= fdf_get( 'SaveRhoXC', .false.)
   savevh   = fdf_get( 'SaveElectrostaticPotential', .false. )

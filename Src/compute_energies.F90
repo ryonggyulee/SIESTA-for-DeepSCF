@@ -37,7 +37,7 @@ CONTAINS
       use precision,       only: dp
       use fdf,             only: fdf_get
       use siesta_options,  only: g2cut, Temp
-      use siesta_options,  only: mix_charge, mixH
+      use siesta_options,  only: mix_charge, mixH, nscf_from_rho
       use sparse_matrices, only: listh, listhptr, numh, maxnh
       use sparse_matrices, only: H
       use sparse_matrices, only: Dscf, Dold
@@ -98,7 +98,13 @@ CONTAINS
 ! It does not make sense if mixing the charge density, as there is no DM_in
 ! If mixing the Hamiltonian its usefulness is questionable also.
 
-      if (mix_charge) then   ! possibly add mixH here
+      if (nscf_from_rho) then
+         ! Dold does not represent In.RHO. Use the input grid terms
+         ! (including the valence-only XC subtraction) before DM_out
+         ! replaces them in compute_correct_EKS.
+         Eharrs = Ebs - Uscf + Dxc + Ena + Uatm - Enaatm - Eions
+         call update_FreeEHarris(Temp)
+      else if (mix_charge) then   ! possibly add mixH here
          EHarrs = 0.0_dp
          NEGF_Eharrs = 0._dp
       else
@@ -121,7 +127,7 @@ CONTAINS
 ! computed with DM_out
 
       if (mixDM) then
-         if (fdf_get("SCF.Want.Variational.EKS",.false.)) then
+         if (nscf_from_rho .or. fdf_get("SCF.Want.Variational.EKS",.false.)) then
             call compute_correct_EKS()
          endif
       else if (mixH) then

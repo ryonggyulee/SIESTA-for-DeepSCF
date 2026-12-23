@@ -258,6 +258,8 @@
       call update_E0()
 
 ! Hubbard term for DFT+U: energy, forces, stress and matrix elements ....
+      if (nscf_from_rho .and. switch_dftu)
+     &   call die('SCF.Read.Charge does not support DFT+U')
       if( switch_dftu ) then
         call re_alloc(fal, 1, 3, 1, na_u, 'fal', 'setup_hamiltonian')      
         if ( spin%NCol ) then
@@ -355,7 +357,7 @@
      .            maxnh, numh, listhptr, listh, Dscf, Datm,
      .            maxnh, H, Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
      .            Exc, Dxc, dipol, stress, fal, stressl,
-     .            use_rhog_in)
+     .            use_rhog_in, from_file=nscf_from_rho)
 
       want_partial_charges = 0
 
