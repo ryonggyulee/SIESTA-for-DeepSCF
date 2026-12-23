@@ -56,6 +56,7 @@ MODULE siesta_options
   logical :: savevt        ! Write file with total effective potential?
   logical :: savedrho      ! Write file with diff. between SCF and atomic density?
   logical :: saverho       ! Write file with electron density?
+  logical :: saveetot      ! Write the converged electronic energy density?
   logical :: saverhoxc     ! Write file with electron density including nonlinear core correction?
   logical :: savepsch      ! Write file with ionic (local pseudopotential) charge?
   logical :: savetoch      ! Write file with total charge?

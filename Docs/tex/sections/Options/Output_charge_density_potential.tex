@@ -20,6 +20,30 @@ an alternative way to plot the charge density (and wavefunctions).
 
 \end{fdflogicalF}
 
+\begin{fdflogicalF}{SaveTotalEnergyDensity}
+  \index{output!electronic energy density}
+
+  Writes the spin-summed electronic energy density to \sysfile{ETOT}
+  after SCF convergence. The file uses the \sysfile{RHO} grid format
+  with one channel in Ry/Bohr$^3$. The ion-ion energy is excluded.
+  The local convention is
+  \[
+    e(\vec r) = e_{\rm band}
+       + (n+n_{\rm core})\epsilon_{\rm xc}
+       - \sum_\sigma n_\sigma V_{{\rm xc},\sigma}
+       - \frac{1}{2} n V_{\rm H}[n].
+  \]
+  Here $e_{\rm band}$ is the projection of the energy-density matrix,
+  $n$ is the valence density, and $n_{\rm core}$ is the partial core.
+  Both XC quantities use the core-corrected density.
+  The Hartree potential contains only the valence contribution.
+
+  Use a self-consistent, unpolarized or collinear \fdf{SolutionMethod}
+  \texttt{Diagon} calculation with a single GridXC functional.
+  The log reports the integral and its difference from the electronic
+  energy. Check convergence with respect to the mesh cutoff.
+\end{fdflogicalF}
+
 \begin{fdflogicalF}{SaveDeltaRho}
   \index{output!$\delta \rho(\vec r)$}
 

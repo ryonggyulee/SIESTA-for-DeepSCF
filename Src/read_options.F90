@@ -1983,6 +1983,16 @@ subroutine read_options( na, ns, nspin )
   write_coop = fdf_get('COOP.Write', .false.)
   !
   saverho  = fdf_get( 'SaveRho', dumpcharge)
+  saveetot = fdf_get('SaveTotalEnergyDensity', .false.)
+  if (saveetot) then
+    if (nscf <= 0 .or. harrisfun .or. td_elec_dyn .or. analyze_charge_density_only .or. save_initial_charge_density) &
+      call die('SaveTotalEnergyDensity requires a self-consistent calculation')
+    if (isolve /= SOLVE_DIAGON .or. nspin > 2 .or. mix_after_convergence) &
+      call die('SaveTotalEnergyDensity requires collinear Diagon without mixing after convergence')
+    if (want_dftd3_dispersion .or. fdf_defined('Grid.CellSampling') .or. &
+        fdf_defined('Geometry.Charge') .or. fdf_defined('Geometry.Hartree')) &
+      call die('SaveTotalEnergyDensity requires a single mesh without D3 or external charges and potentials')
+  end if
   if (nscf_from_rho .and. saverho .and. leqi(trim(slabel),'In')) &
        call die('Choose a different SystemLabel to avoid overwriting In.RHO')
   savedrho = fdf_get( 'SaveDeltaRho',       .false. )

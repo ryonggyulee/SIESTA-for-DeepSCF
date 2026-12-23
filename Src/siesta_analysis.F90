@@ -29,7 +29,7 @@ CONTAINS
       USE siesta_options
       use units, only: Debye, eV
       use sparse_matrices, only: maxnh, listh, listhptr, numh
-      use sparse_matrices, only: H, S, Dscf, xijo
+      use sparse_matrices, only: H, S, Dscf, Escf, xijo
       use siesta_geom
       use m_dhscf, only: dhscf
       use atomlist, only: indxuo, iaorb, lastkb, lasto, datm, no_l, &
@@ -543,9 +543,10 @@ CONTAINS
 !     Save electron density and potential
          if (saverho .or. savedrho .or. saverhoxc .or. &
              savevh .or. savevt .or. savevna .or. &
-             savepsch .or. savetoch .or. &
+             savepsch .or. savetoch .or. saveetot .or. &
              want_partial_charges > 0) then
             if (saverho) filesOut%rho = trim(slabel)//'.RHO'
+            if (saveetot) filesOut%etot = trim(slabel)//'.ETOT'
             if (savedrho) filesOut%drho = trim(slabel)//'.DRHO'
             if (saverhoxc) filesOut%rhoxc = trim(slabel)//'.RHOXC'
             if (savevh) filesOut%vh = trim(slabel)//'.VH'
@@ -561,7 +562,7 @@ CONTAINS
                        ntm, 0, 0, 0, filesOut, &
                        maxnh, numh, listhptr, listh, Dscf, Datm, &
                        maxnh, H, Enaatm, Enascf, Uatm, Uscf, DUscf, DUext, &
-                       Exc, Dxc, dipol, dummy_str, fa, dummy_strl)
+                       Exc, Dxc, dipol, dummy_str, fa, dummy_strl, EDM=Escf)
             ! next to last argument is dummy here,
             ! as no forces are calculated
             ! todo: make all these optional

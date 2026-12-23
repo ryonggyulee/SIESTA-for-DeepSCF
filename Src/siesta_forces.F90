@@ -612,6 +612,7 @@ contains
     call end_of_cycle_save_operations(SCFconverged)
 
     if (.not. SCFconverged .and. .not. nscf_from_rho) then
+       if (saveetot) call die('SaveTotalEnergyDensity requires SCF convergence')
        if ( SCFMustConverge ) then
           call message('FATAL','SCF_NOT_CONV: SCF did not converge' // &
                ' in maximum number of steps (required).')

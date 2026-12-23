@@ -49,6 +49,23 @@ Gamma-point calculations with full and empty frontier levels.
 Use this mode for neutral systems without external fields, DFT+U, D3 or
 spin–orbit coupling.
 
+## Converged electronic energy density
+
+For training targets, add `SaveTotalEnergyDensity T` to a self-consistent
+single-point calculation. Leave `SCF.Read.Charge` off and allow enough
+SCF iterations to converge. The option defaults to false.
+
+`<SystemLabel>.ETOT` uses the SIESTA `.RHO` grid format with one spin-summed
+channel in Ry/Bohr³. It can be saved independently of `SaveRho`. Use
+collinear or unpolarized `Diagon`, a single GridXC functional and one mesh,
+without external fields, DFT+U, D3 or mixing after convergence.
+
+For a static calculation, multiply the grid sum by the cell volume in
+Bohr³ divided by the number of grid points. Convert Ry to eV and compare
+with `Total - Ion-ion`. The log reports this integral and the signed
+residual before file rounding. Mesh quadrature and SCF tolerances affect
+the residual. The grid is saved without rescaling.
+
 ## Development
 
 Keep the fork minimal. Reuse SIESTA routines and preserve the standard SCF

@@ -260,6 +260,8 @@
 ! Hubbard term for DFT+U: energy, forces, stress and matrix elements ....
       if (nscf_from_rho .and. switch_dftu)
      &   call die('SCF.Read.Charge does not support DFT+U')
+      if (saveetot .and. switch_dftu)
+     &   call die('SaveTotalEnergyDensity does not support DFT+U')
       if( switch_dftu ) then
         call re_alloc(fal, 1, 3, 1, na_u, 'fal', 'setup_hamiltonian')      
         if ( spin%NCol ) then

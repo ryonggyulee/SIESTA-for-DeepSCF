@@ -38,6 +38,7 @@
       implicit none
 
       real(grid_p),   pointer :: rhopcc(:), rhoatm(:), Vna(:)
+      real(grid_p), private, pointer :: Vh_atm(:) => null()
       real(dp)                :: Uharrs     ! Harris energy
       logical                 :: IsDiag
       integer                 :: nml(3), ntml(3), npcc, nmpl, ntpl
@@ -71,7 +72,7 @@
 
       use gridXC, only : getXC=>gridxc_getXC   ! Returns the XC functional used
       use alloc,          only : re_alloc, de_alloc
-      use siesta_options, only : harrisfun
+      use siesta_options, only : harrisfun, saveetot
       use meshsubs,       only : PartialCoreOnMesh
       use meshsubs,       only : NeutralAtomOnMesh
       use meshsubs,       only : PhiOnMesh
@@ -137,7 +138,7 @@
       real(grid_p)            :: dummy_Drho(1,1), dummy_Vaux(1),
      &                           dummy_Vscf(1)
       logical, save           :: frstme = .true.   ! Keeps state
-      real(grid_p),   pointer :: Vscf(:,:), rhoatm_par(:)
+      real(grid_p),   pointer :: rhoatm_par(:)
       integer,        pointer :: numphi(:), numphi_par(:)
       character(len=10)       :: shape
 
@@ -158,7 +159,7 @@ C     Start time counter
       call timer( 'DHSCF_Init', 1 )
 
       nsd = min(nspin,2)
-      nullify(Vscf,rhoatm_par)
+      nullify(rhoatm_par)
 
       if (frstme) then
         debug_dhscf = fdf_get('Debug.DHSCF', .false.)
@@ -414,15 +415,13 @@ C     Create Rhoatm using UNIFORM distr, in sequential form
         call timer( 'QMMM Potential', 2 )
       endif
 
-C     Allocate Temporal array
-      call re_alloc( Vscf, 1, ntpl, 1, 1, 'Vscf', 'dhscf_init' )
-
-C     Vscf is filled here but not used later
-C     Uharrs is computed (and saved)
-C     DStres is computed but not used later
+!     Keep the atomic Hartree potential only for reconstructing
+!     the full valence Hartree potential in the final energy grid.
+      call re_alloc(Vh_atm, 1, ntpl, 'Vh_atm', 'dhscf_init')
       call poison( cell, ntml(1), ntml(2), ntml(3), ntm, rhoatm,
-     &             Uharrs, Vscf, DStres, nsm )
-      call de_alloc( Vscf, 'Vscf', 'dhscf_init' )
+     &             Uharrs, Vh_atm, DStres, nsm )
+      if (.not. saveetot)
+     &  call de_alloc(Vh_atm, 'Vh_atm', 'dhscf_init')
 
 !     Always deallocate rhoatm_par, as it was used even if nodes=1
       call de_alloc( rhoatm_par, 'rhoatm_par', 'dhscf_init' )
@@ -447,6 +446,13 @@ C ----------------------------------------------------------------------
       if (frstme) then
         call initialize_efield()
         call init_dipole_correction(nbcell, bcell, acting_efield)
+      end if
+      if (saveetot) then
+        if (use_bsc_cellxc)
+     &    call die('SaveTotalEnergyDensity requires GridXC')
+        if (acting_efield .or. doping_active .or. mm_charges%n > 0)
+     &    call die('SaveTotalEnergyDensity requires no external '//
+     &             'fields, doping or MM charges')
       end if
 
       ! Check if we need to add the potential
@@ -536,7 +542,8 @@ C ----------------------------------------------------------------------
      &                  listdptr, listd, Dscf, datm, maxnh, Hmat,
      &                  Enaatm, Enascf, Uatm, Uscf, DUscf, DUext,
      &                  Exc, Dxc, dipol, stress, Fal, stressl,
-     &                  use_rhog_in, charge_density_only, from_file )
+     &                  use_rhog_in, charge_density_only, from_file,
+     &                  EDM )
 
 C
 C Calculates the self-consistent field contributions to Hamiltonian
@@ -567,6 +574,7 @@ C                         to stress is calculated and added to stress
 C integer iHmat         : Switch which fixes whether the Hmat matrix
 C                         elements are calculated or not.
 C type(filesOut_t) filesOut : output file names (If blank => not saved)
+C real(dp) EDM(:,:) : energy-density matrix for final ETOT output
 C integer maxnd             : First dimension of listd and Dscf
 C integer numd(nuo)         : Number of nonzero density-matrix
 C                             elements for each matrix row
@@ -681,7 +689,7 @@ C     Modules
 
       use m_charge_add,   only: charge_add
       use m_hartree_add,  only: hartree_add
-      use m_energies,     only: Ex, Ec
+      use m_energies,     only: Ex, Ec, Etot, Ena, Eions
 
 #ifdef NCDF_4
       use siesta_options, only: write_cdf
@@ -721,8 +729,9 @@ C     Modules
 
       logical, intent(in), optional :: use_rhog_in
       logical, intent(in), optional :: charge_density_only, from_file
+      real(dp), intent(in), optional :: EDM(:,:)
       logical :: input_rho
-      real(dp) :: rho_cell(3,3), core_vxc
+      real(dp) :: rho_cell(3,3), core_vxc, grid_energy
       integer :: rho_mesh(3)
 
 C ----------------------------------------------------------------------
@@ -806,6 +815,7 @@ C     Local variables
       real(grid_p) :: aux3(3,1)
       real(grid_p) :: dummy_DVxcdn(1,1,1)
       real(grid_p), pointer :: Vscf_gga(:,:), DRho_gga(:,:)
+      real(grid_p), allocatable :: epsxc_gga(:), epsxc(:)
       external bsc_cellxc
 
 !     Interface to JMS's SiestaXC
@@ -1602,11 +1612,12 @@ C ----------------------------------------------------------------------
          myBox(1,:) = (meshLim(1,:)-1)*nsm + 1
          myBox(2,:) = (meshLim(2,:)-1)*nsm + nsm
 
-         call cellXC( 0, cell, ntm, myBox(1,1), myBox(2,1),
-     &                myBox(1,2), myBox(2,2),
-     &                myBox(1,3), myBox(2,3), nspin,
-     &                DRho_gga, Ex, Ec, DEx, DEc, stressXC, Vscf_gga,
-     &                keep_input_distribution = .true. )
+         if (filesOut%etot /= ' ') then
+           allocate(epsxc_gga(ntpl))
+           call evaluate_xc(epsxc_gga)
+         else
+           call evaluate_xc()
+         end if
 !     Vscf is still sequential after the call to JMS's cellxc
          stress = stress + stressXC
          call timer("GXC-CellXC",2)
@@ -1626,8 +1637,18 @@ C ----------------------------------------------------------------------
          enddo
          call de_alloc( DRho_gga, 'DRho_gga', 'dhscf' )
          call de_alloc( Vscf_gga, 'Vscf_gga', 'dhscf' )
+         if (allocated(epsxc_gga)) then
+           allocate(epsxc(ntpl))
+           call distMeshData(LINEAR, epsxc_gga, UNIFORM, epsxc, KEEP)
+           deallocate(epsxc_gga)
+         end if
 
          call timer("XC",2)
+
+      if (allocated(epsxc)) then
+        call save_energy_density()
+        deallocate(epsxc)
+      end if
 
       if ( debug_dhscf ) then
          write(*,debug_fmt) Node,'XC',
@@ -1789,6 +1810,14 @@ C     Global reduction of Uscf/DUscf/Uatm/Enaatm/Enascf
          Dxc    = rbuffer(7)
       endif
 #endif /* MPI */
+
+!     Compare against the same ion-ion decomposition as write_subs.
+      if (filesOut%etot /= ' ' .and. Node == 0) then
+        write(6,'(a,f20.9)') 'siesta: ETOT integral (eV) =',
+     &    grid_energy/eV
+        write(6,'(a,es14.6)') 'siesta: ETOT residual (eV) =',
+     &    (grid_energy - (Etot - (Ena+Uatm-Enaatm-Eions)))/eV
+      end if
 
 C     Add contribution to stress from the derivative of the Jacobian of ---
 C     r->r' (strained r) in the integral of Vna*(rhoscf-rhoatm)
@@ -1988,6 +2017,57 @@ C ----------------------------------------------------------------------
 !------------------------------------------------------------------------ END
       CONTAINS
 
+      subroutine evaluate_xc(eps)
+      real(grid_p), optional, intent(out) :: eps(ntpl)
+
+      call cellXC(0, cell, ntm, myBox(1,1), myBox(2,1),
+     &            myBox(1,2), myBox(2,2), myBox(1,3), myBox(2,3),
+     &            nspin, DRho_gga, Ex, Ec, DEx, DEc, stressXC,
+     &            Vscf_gga, epsxc=eps, keep_input_distribution=.true.)
+      end subroutine evaluate_xc
+
+!>    Project the occupied band sum, then remove double counting.
+!     The output is spin summed, in Ry/Bohr**3.
+      subroutine save_energy_density()
+      use m_mpi_utils, only: globalize_sum
+      real(grid_p), allocatable :: band(:,:), energy(:)
+      real(grid_p) :: vh, core, valence
+      real(dp) :: integral
+      integer :: i, is
+
+      if (.not. present(EDM)) call die('Missing EDM for ETOT')
+      if (nodes > 1)
+     &  call setMeshDistr(QUADRATIC, nml, nmpl, ntml, ntpl)
+      allocate(band(ntpl,nsd))
+      call rhoofd(norb, nmpl, maxnd, numd, listdptr, listd, nsd,
+     &            EDM, band, nuo, nuotot, iaorb, iphorb, isa)
+      if (nsd == 2) band(:,1) = band(:,1) + band(:,2)
+      if (nodes > 1)
+     &  call setMeshDistr(UNIFORM, nml, nmpl, ntml, ntpl)
+      allocate(energy(ntpl))
+      call distMeshData(QUADRATIC, band(:,1), UNIFORM, energy,
+     &                  TO_SEQUENTIAL)
+      deallocate(band)
+
+!     Vaux = Vna + VH[rho-rhoatm]. Only the XC energy includes
+!     the partial core. Both potential subtractions use valence.
+      core = 0._grid_p
+      integral = 0._dp
+      do i = 1, ntpl
+        vh = Vaux(i) - Vna(i) + Vh_atm(i)
+        if (npcc == 1) core = rhopcc(i) * rnsd
+        do is = 1, nsd
+          valence = DRho(i,is) - core
+          energy(i) = energy(i) + DRho(i,is) * epsxc(i)
+     &              - valence * (Vscf(i,is) + 0.5_grid_p * vh)
+        end do
+        integral = integral + energy(i)
+      end do
+      call globalize_sum(integral*dvol, grid_energy)
+      call write_rho(filesOut%etot, cell, ntm, nsm, ntpl, 1, energy)
+      deallocate(energy)
+      end subroutine save_energy_density
+
       subroutine save_bader_charge()
       use meshsubs, only: ModelCoreChargeOnMesh
 #ifdef NCDF_4
@@ -2118,6 +2198,7 @@ C ----------------------------------------------------------------------
       !> BSC's version of cellxc, and whether we have a vdw
       !> functional
       subroutine xc_setup(need_grads,is_vdw)
+      use siesta_options, only: saveetot
       use gridxc, only: getxc=>gridxc_getxc
 
       logical, intent(out) :: need_grads
@@ -2129,6 +2210,9 @@ C ----------------------------------------------------------------------
       need_grads = .false.
       is_vdw = .false.
       call getXC( nXCfunc, XCfunc, XCauth )
+!     GridXC returns epsxc for the last functional only.
+      if (saveetot .and. nXCfunc > 1)
+     &  call die('SaveTotalEnergyDensity requires one XC functional')
       do nf = 1,nXCfunc
         if ( XCfunc(nf).eq.'GGA' .or. XCfunc(nf).eq.'gga') then
            need_grads = .true.
@@ -2148,6 +2232,8 @@ C ----------------------------------------------------------------------
             call de_alloc( rhopcc, 'rhopcc', 'dhscf_init' )
             call de_alloc( rhoatm, 'rhoatm', 'dhscf_init' )
             call de_alloc( Vna, 'Vna', 'dhscf_init' )
+            if (associated(Vh_atm))
+     &        call de_alloc(Vh_atm, 'Vh_atm', 'dhscf_init')
             call de_alloc( xdsp, 'xdsp', 'dhscf_init' )
             nullify( rhopcc, rhoatm, Vna )
       end subroutine dhscf_reset

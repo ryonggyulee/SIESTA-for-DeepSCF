@@ -26,6 +26,7 @@
       type, public:: filesOut_t
         character(len=label_length+6)::
      &    rho     = ' ',  ! (pseudo)electron density
+     &    etot    = ' ',  ! electronic energy density
      &    tdrho   = ' ',  ! (pseudo) time-dependent electron density
      &    drho    = ' ',  ! diff. between SCF and atomic electron densities
      &    rhoxc   = ' ',  ! electron density including nonlinear core correction

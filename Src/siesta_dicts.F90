@@ -197,6 +197,8 @@ contains
          ('Mesh.Cutoff.Minimum'.kvp.g2cut)
     options = options // & ! SaveRho
          ('Mesh.Write.Rho'.kvp.saverho)
+    options = options // & ! SaveTotalEnergyDensity
+         ('Mesh.Write.TotalEnergyDensity'.kvp.saveetot)
     options = options // & ! SaveDeltaRho
          ('Mesh.Write.DeltaRho'.kvp.savedrho)
     options = options // & ! SaveRhoXC
